@@ -1,0 +1,47 @@
+# Điều phối nội bộ
+/AGENTS.md
+/.agents/
+/agents/
+/docs/info.md
+/docs/project-status.md
+
+# Thông tin xác thực và cấu hình cục bộ
+.env
+.env.*
+!.env.example
+.aws/
+credentials
+credentials.json
+secrets/
+secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.der
+*.p7b
+*.p8
+
+# Dependencies và đầu ra
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+.aws-sam/
+*.tsbuildinfo
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Nhật ký và tài nguyên tạm
+*.log
+*.tmp
+*.temp
+*.swp
+.cache/
+tmp/
+temp/
+.DS_Store
+Thumbs.db
