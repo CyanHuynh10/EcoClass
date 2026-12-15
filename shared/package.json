@@ -1,5 +1,22 @@
 {
   "name": "@ecoclass/shared",
   "version": "0.1.0",
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0",
+    "@openapi-contrib/openapi-schema-to-json-schema": "5.1.1",
+    "ajv": "8.20.0",
+    "ajv-draft-04": "1.0.0",
+    "ajv-formats": "3.0.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  },
+  "type": "module",
+  "types": "./src/types/index.ts",
+  "scripts": {
+    "generate:types": "openapi-typescript contracts/openapi.yaml -o src/types/openapi.ts",
+    "validate:contracts": "node scripts/validate-contract.mjs",
+    "check:types": "openapi-typescript contracts/openapi.yaml -o src/types/openapi.ts --check && tsc -p tsconfig.json",
+    "check:contracts": "npm run validate:contracts && npm run check:types"
+  }
 }

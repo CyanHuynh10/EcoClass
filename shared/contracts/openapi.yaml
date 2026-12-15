@@ -1,0 +1,3013 @@
+openapi: "3.0.3"
+info:
+  title: "EcoClass REST API"
+  version: "1.0.0"
+  description: "Contract thiết kế Phase 02 (FR-01–FR-14). Mọi thời điểm UTC dùng ISO 8601; lịch tuần dùng giờ địa phương được khai báo. Session tối đa 8 giờ, kiểm tra phía backend với mọi operation bảo vệ. Cookie HttpOnly/Secure; SameSite=Lax cho cùng site, xem xét SameSite=None; Secure nếu cần cross-site sau khi duyệt hosting. CORS dùng allowlist origin cụ thể với credentials, không dùng wildcard. Mutation cần CSRF token và kiểm tra Origin, login áp dụng kiểm tra Origin. Cookie và AWS credentials không xuất hiện trong body hay log. Idempotency key được gắn với actor, scope, operation và hash nội dung. Dữ liệu vận hành và demo được truy vấn riêng. Trạng thái kết nối, lệnh và thiết bị độc lập. Mọi lỗi có code và correlationId."
+servers:
+  -
+    url: "/api/v1"
+    description: "URL tương đối; origin hosting chờ xác nhận."
+security:
+  -
+    adminSession: []
+tags:
+  -
+    name: "auth"
+  -
+    name: "dashboard"
+  -
+    name: "classrooms"
+  -
+    name: "devices"
+  -
+    name: "schedules"
+  -
+    name: "control"
+  -
+    name: "energy"
+  -
+    name: "activity"
+  -
+    name: "simulation"
+  -
+    name: "settings"
+paths:
+  /auth/login:
+    post:
+      operationId: "login"
+      tags:
+        - "auth"
+      summary: "Đăng nhập quản trị viên"
+      description: "Kiểm tra Origin/cùng site, giới hạn lưu lượng, xoay session và trả cookie; mật khẩu chỉ dùng qua HTTPS."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Session"
+          headers:
+            Set-Cookie:
+              description: "Token opaque; HttpOnly; Secure; Path=/api/v1; SameSite theo hosting; không vượt quá 8 giờ."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /auth/session:
+    get:
+      operationId: "getSession"
+      tags:
+        - "auth"
+      summary: "Đọc phiên hiện hành"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Session"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /auth/logout:
+    post:
+      operationId: "logout"
+      tags:
+        - "auth"
+      summary: "Thu hồi phiên và xóa cookie"
+      parameters:
+        -
+          "$ref": "#/components/parameters/Csrf"
+      responses:
+        "204":
+          description: "Thành công."
+          headers:
+            Set-Cookie:
+              description: "Xóa session cookie bằng Max-Age=0."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /dashboard:
+    get:
+      operationId: "getDashboard"
+      tags:
+        - "dashboard"
+      summary: "KPI ước tính và trạng thái phòng"
+      parameters:
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+        -
+          name: "from"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/UtcTimestamp"
+          description: "Biên so sánh UTC."
+        -
+          name: "to"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/UtcTimestamp"
+          description: "Biên so sánh UTC."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Dashboard"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms:
+    get:
+      operationId: "listClassrooms"
+      tags:
+        - "classrooms"
+      summary: "Danh sách phòng"
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; dùng snapshot của run khi chỉ định DEMO."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ClassroomPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    post:
+      operationId: "createClassroom"
+      tags:
+        - "classrooms"
+      summary: "Tạo phòng"
+      parameters:
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/RoomWrite"
+      responses:
+        "201":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Classroom"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms/{roomId}:
+    get:
+      operationId: "getClassroom"
+      tags:
+        - "classrooms"
+      summary: "Chi tiết phòng"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; dùng snapshot của run khi chỉ định DEMO."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Classroom"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    put:
+      operationId: "updateClassroom"
+      tags:
+        - "classrooms"
+      summary: "Cập nhật cấu hình phòng"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/RoomUpdate"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Classroom"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    delete:
+      operationId: "retireClassroom"
+      tags:
+        - "classrooms"
+      summary: "Ngừng sử dụng phòng và giữ lịch sử"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/ExpectedRevision"
+        -
+          "$ref": "#/components/parameters/Csrf"
+      responses:
+        "204":
+          description: "Thành công."
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms/{roomId}/status:
+    get:
+      operationId: "getRoomStatus"
+      tags:
+        - "classrooms"
+      summary: "Trạng thái hiện hành để polling"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RoomStatus"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms/{roomId}/devices:
+    get:
+      operationId: "listDevices"
+      tags:
+        - "devices"
+      summary: "Danh sách thiết bị trong phòng"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; dùng snapshot của run khi chỉ định DEMO."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DevicePage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    post:
+      operationId: "createDevice"
+      tags:
+        - "devices"
+      summary: "Thêm thiết bị có công suất định mức"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/DeviceWrite"
+      responses:
+        "201":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Device"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms/{roomId}/devices/{deviceId}:
+    get:
+      operationId: "getDevice"
+      tags:
+        - "devices"
+      summary: "Chi tiết cấu hình thiết bị"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "deviceId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; dùng snapshot của run khi chỉ định DEMO."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Device"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    put:
+      operationId: "updateDevice"
+      tags:
+        - "devices"
+      summary: "Cập nhật cấu hình và ghi revision"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "deviceId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/DeviceUpdate"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Device"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    delete:
+      operationId: "retireDevice"
+      tags:
+        - "devices"
+      summary: "Ngừng dùng thiết bị và giữ lịch sử"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "deviceId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/ExpectedRevision"
+        -
+          "$ref": "#/components/parameters/Csrf"
+      responses:
+        "204":
+          description: "Thành công."
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /schedules:
+    get:
+      operationId: "listSchedules"
+      tags:
+        - "schedules"
+      summary: "Danh sách lịch theo scope/phòng"
+      parameters:
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+        -
+          name: "roomId"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/Id"
+          description: "Lọc phòng."
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/SchedulePage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms/{roomId}/schedules:
+    post:
+      operationId: "createSchedule"
+      tags:
+        - "schedules"
+      summary: "Tạo lịch một lần hoặc lặp tuần"
+      description: "Ghi lịch vận hành; trả 409 SCHEDULE_OVERLAP khi giao nhau trong cùng phòng. Lịch demo đến từ snapshot."
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ScheduleWrite"
+      responses:
+        "201":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Schedule"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /classrooms/{roomId}/schedules/{scheduleId}:
+    get:
+      operationId: "getSchedule"
+      tags:
+        - "schedules"
+      summary: "Đọc lịch học"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scheduleId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Schedule"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    put:
+      operationId: "updateSchedule"
+      tags:
+        - "schedules"
+      summary: "Sửa lịch vận hành và kiểm tra trùng"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scheduleId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ScheduleUpdate"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Schedule"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    delete:
+      operationId: "cancelSchedule"
+      tags:
+        - "schedules"
+      summary: "Hủy lịch vận hành, giữ revision cũ"
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scheduleId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/ExpectedRevision"
+        -
+          "$ref": "#/components/parameters/Csrf"
+      responses:
+        "204":
+          description: "Thành công."
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /control/rooms/{roomId}/overrides:
+    post:
+      operationId: "createRoomOverride"
+      tags:
+        - "control"
+      summary: "Yêu cầu override theo phòng"
+      description: "PENDING cho tới ACK hợp lệ; giữ riêng trạng thái lệnh, kết nối và thiết bị."
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/OverrideWrite"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Command"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /control/rooms/{roomId}/override-cancellations:
+    post:
+      operationId: "cancelRoomOverride"
+      tags:
+        - "control"
+      summary: "Hủy override theo phòng"
+      description: "Bỏ override và đánh giá lại lịch cùng hiện diện."
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/OverrideCancel"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Command"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /control/rooms/{roomId}/devices/{deviceId}/overrides:
+    post:
+      operationId: "createDeviceOverride"
+      tags:
+        - "control"
+      summary: "Yêu cầu override theo thiết bị"
+      description: "PENDING cho tới ACK hợp lệ; giữ riêng trạng thái lệnh, kết nối và thiết bị."
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "deviceId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/OverrideWrite"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Command"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /control/rooms/{roomId}/devices/{deviceId}/override-cancellations:
+    post:
+      operationId: "cancelDeviceOverride"
+      tags:
+        - "control"
+      summary: "Hủy override theo thiết bị"
+      description: "Bỏ override và đánh giá lại lịch cùng hiện diện."
+      parameters:
+        -
+          name: "roomId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "deviceId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/OverrideCancel"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Command"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /control/commands/{commandId}:
+    get:
+      operationId: "getCommand"
+      tags:
+        - "control"
+      summary: "Polling trạng thái và kết quả lệnh"
+      parameters:
+        -
+          name: "commandId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Command"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /energy/reports:
+    post:
+      operationId: "createEnergyReport"
+      tags:
+        - "energy"
+      summary: "Yêu cầu tổng hợp bất đồng bộ"
+      description: "So sánh cùng bộ thiết bị, công suất và cửa sổ nửa mở. from phải nhỏ hơn to."
+      parameters:
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ReportQuery"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ReportJob"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /energy/reports/{jobId}:
+    get:
+      operationId: "getEnergyReportJob"
+      tags:
+        - "energy"
+      summary: "Polling tiến trình truy vấn"
+      parameters:
+        -
+          name: "jobId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ReportJob"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /energy/reports/{jobId}/result:
+    get:
+      operationId: "getEnergyResult"
+      tags:
+        - "energy"
+      summary: "KPI, biểu đồ và bảng từ cùng bộ kết quả"
+      description: "Trả 409 REPORT_NOT_READY nếu job chưa thành công."
+      parameters:
+        -
+          name: "jobId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EnergyResult"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /energy/reports/{jobId}/csv:
+    get:
+      operationId: "downloadEnergyCsv"
+      tags:
+        - "energy"
+      summary: "Tải CSV theo scope và dữ liệu của job"
+      description: "Các ô thiếu để trống kèm cột quality; chuỗi từ dữ liệu người dùng cần mã hóa CSV an toàn."
+      parameters:
+        -
+          name: "jobId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            text/csv:
+              schema:
+                type: "string"
+                description: "CSV UTF-8; thời gian UTC và đơn vị trong tiêu đề."
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /activity:
+    get:
+      operationId: "listActivity"
+      tags:
+        - "activity"
+      summary: "Tìm kiếm và lọc nhật ký"
+      parameters:
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+        -
+          name: "roomId"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/Id"
+          description: "Lọc phòng."
+        -
+          name: "from"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/UtcTimestamp"
+          description: "Biên UTC."
+        -
+          name: "to"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/UtcTimestamp"
+          description: "Biên UTC."
+        -
+          name: "category"
+          in: "query"
+          schema:
+            type: "string"
+            enum:
+              - "SCHEDULE"
+              - "PRESENCE"
+              - "COMMAND"
+              - "ENERGY"
+              - "AUTH"
+              - "SIMULATION"
+              - "SETTINGS"
+              - "SYSTEM"
+          description: "Lọc nhóm sự kiện."
+        -
+          name: "severity"
+          in: "query"
+          schema:
+            type: "string"
+            enum:
+              - "INFO"
+              - "WARNING"
+              - "ERROR"
+          description: "Lọc mức độ."
+        -
+          name: "q"
+          in: "query"
+          schema:
+            type: "string"
+          description: "Tìm kiếm nội dung trong bộ lọc."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ActivityPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /activity/alerts:
+    get:
+      operationId: "listAlerts"
+      tags:
+        - "activity"
+      summary: "Liệt kê cảnh báo và lỗi"
+      description: "Chỉ gồm WARNING/ERROR."
+      parameters:
+        -
+          name: "scope"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/DataScope"
+          description: "Mặc định OPERATING; demo phải chỉ định run hợp lệ."
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+        -
+          name: "roomId"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/Id"
+          description: "Lọc phòng."
+        -
+          name: "from"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/UtcTimestamp"
+          description: "Biên UTC."
+        -
+          name: "to"
+          in: "query"
+          schema:
+            "$ref": "#/components/schemas/UtcTimestamp"
+          description: "Biên UTC."
+        -
+          name: "category"
+          in: "query"
+          schema:
+            type: "string"
+            enum:
+              - "SCHEDULE"
+              - "PRESENCE"
+              - "COMMAND"
+              - "ENERGY"
+              - "AUTH"
+              - "SIMULATION"
+              - "SETTINGS"
+              - "SYSTEM"
+          description: "Lọc nhóm sự kiện."
+        -
+          name: "q"
+          in: "query"
+          schema:
+            type: "string"
+          description: "Tìm kiếm nội dung trong bộ lọc."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ActivityPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /simulation/scenarios:
+    get:
+      operationId: "listScenarios"
+      tags:
+        - "simulation"
+      summary: "Danh sách kịch bản mô phỏng"
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            description: "Con trỏ opaque, gắn với bộ lọc và scope."
+          description: "Bỏ qua để lấy trang đầu."
+        -
+          name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Số mục mong muốn; chính sách giới hạn do server cấu hình."
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ScenarioPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /simulation/runs:
+    post:
+      operationId: "startSimulation"
+      tags:
+        - "simulation"
+      summary: "Chạy demo trong scope độc lập"
+      parameters:
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/SimulationStart"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/SimulationRun"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /simulation/runs/{runId}:
+    get:
+      operationId: "getSimulationRun"
+      tags:
+        - "simulation"
+      summary: "Polling trạng thái và đồng hồ demo"
+      parameters:
+        -
+          name: "runId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/SimulationRun"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /simulation/runs/{runId}/stop:
+    post:
+      operationId: "stopSimulationRun"
+      tags:
+        - "simulation"
+      summary: "Dừng demo và vô hiệu hóa epoch cũ"
+      parameters:
+        -
+          name: "runId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/SimulationRun"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /simulation/runs/{runId}/presence:
+    put:
+      operationId: "setSimulationPresence"
+      tags:
+        - "simulation"
+      summary: "Điều chỉnh hiện diện từ website"
+      description: "Simulator nhận lệnh và gửi sự kiện presence theo scope của run."
+      parameters:
+        -
+          name: "runId"
+          in: "path"
+          required: true
+          schema:
+            "$ref": "#/components/schemas/Id"
+        -
+          "$ref": "#/components/parameters/Csrf"
+        -
+          "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/SimulationPresence"
+      responses:
+        "202":
+          description: "Yêu cầu đã được ghi nhận; lấy trạng thái theo ID."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/SimulationRun"
+          headers:
+            Location:
+              description: "Đường dẫn tương đối để truy vấn tài nguyên đã chấp nhận."
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+  /settings:
+    get:
+      operationId: "getSettings"
+      tags:
+        - "settings"
+      summary: "Đọc cấu hình và thông số mặc định"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Settings"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+    patch:
+      operationId: "updateSettings"
+      tags:
+        - "settings"
+      summary: "Cập nhật các trường được phép"
+      description: "Chỉ cập nhật trường có trong SettingsUpdate và kiểm tra expectedRevision."
+      parameters:
+        -
+          "$ref": "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/SettingsUpdate"
+      responses:
+        "200":
+          description: "Thành công."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Settings"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "422":
+          "$ref": "#/components/responses/Unprocessable"
+        "429":
+          "$ref": "#/components/responses/RateLimited"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "503":
+          "$ref": "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    adminSession:
+      type: "apiKey"
+      in: "cookie"
+      name: "ecoclass_session"
+      description: "Phiên quản trị viên opaque do backend quản lý."
+  parameters:
+    Csrf:
+      name: "X-CSRF-Token"
+      in: "header"
+      required: true
+      schema:
+        type: "string"
+        description: "Token từ phiên hiện hành."
+        minLength: 1
+    IdempotencyKey:
+      name: "Idempotency-Key"
+      in: "header"
+      required: true
+      schema:
+        type: "string"
+        description: "Khóa opaque sinh trên client."
+        minLength: 1
+    ExpectedRevision:
+      name: "expectedRevision"
+      in: "query"
+      required: true
+      schema:
+        type: "integer"
+        minimum: 1
+  responses:
+    BadRequest:
+      description: "Yêu cầu hoặc định dạng sai."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Unauthorized:
+      description: "Session thiếu, hết hạn hoặc thông tin đăng nhập không hợp lệ."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Forbidden:
+      description: "Không đủ quyền, CSRF không hợp lệ hoặc Origin không được phép."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    NotFound:
+      description: "Tài nguyên không tồn tại trong scope đã chọn."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Conflict:
+      description: "Xung đột revision, trùng lịch, sai idempotency input hoặc tài nguyên chưa sẵn sàng."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Unprocessable:
+      description: "Yêu cầu đúng schema nhưng vi phạm quy tắc nghiệp vụ."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    RateLimited:
+      description: "Vượt chính sách giới hạn lưu lượng."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    InternalError:
+      description: "Lỗi xử lý đã ghi nhận bằng correlationId."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Unavailable:
+      description: "Phụ thuộc tạm thời không khả dụng."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+  schemas:
+    Id:
+      type: "string"
+      description: "Định danh opaque."
+      minLength: 1
+    UtcTimestamp:
+      type: "string"
+      description: "ISO 8601 UTC, kết thúc bằng Z."
+      format: "date-time"
+      pattern: "Z$"
+    DataScope:
+      type: "string"
+      description: "Phạm vi hoạt động hoặc phiên demo biệt lập."
+      pattern: "^(OPERATING|DEMO:[A-Za-z0-9_-]+)$"
+    Error:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "code"
+        - "message"
+        - "correlationId"
+      properties:
+        code:
+          type: "string"
+          description: "Mã ổn định, ví dụ SCHEDULE_OVERLAP, REVISION_CONFLICT, SESSION_REQUIRED, IDEMPOTENCY_CONFLICT."
+        message:
+          type: "string"
+          description: "Thông báo an toàn cho người dùng."
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+        details:
+          type: "object"
+          additionalProperties: true
+    Acknowledged:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "correlationId"
+      properties:
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+    LoginRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "username"
+        - "password"
+      properties:
+        username:
+          type: "string"
+          description: "Tên quản trị viên."
+          minLength: 1
+        password:
+          type: "string"
+          description: "Mật khẩu."
+          format: "password"
+          minLength: 1
+    Session:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "username"
+        - "expiresAt"
+        - "csrfToken"
+        - "correlationId"
+      properties:
+        username:
+          type: "string"
+        expiresAt:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        csrfToken:
+          type: "string"
+          description: "Gửi trong X-CSRF-Token khi thay đổi dữ liệu."
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+    ResourceState:
+      type: "string"
+      enum:
+        - "ON"
+        - "OFF"
+        - "UNKNOWN"
+    DesiredState:
+      type: "string"
+      enum:
+        - "ON"
+        - "OFF"
+    ConnectionState:
+      type: "string"
+      enum:
+        - "ONLINE"
+        - "OFFLINE"
+        - "UNKNOWN"
+    CommandStatus:
+      type: "string"
+      enum:
+        - "PENDING"
+        - "ACKNOWLEDGED"
+        - "PARTIAL"
+        - "ERROR"
+        - "TIMED_OUT"
+        - "SUPERSEDED"
+    PresenceStatus:
+      type: "string"
+      enum:
+        - "PRESENT"
+        - "ABSENT"
+        - "UNKNOWN"
+    ControlMode:
+      type: "string"
+      enum:
+        - "AUTOMATIC"
+        - "MANUAL_OVERRIDE"
+        - "SCHEDULE_FALLBACK"
+    DataQuality:
+      type: "string"
+      enum:
+        - "COMPLETE"
+        - "PARTIAL"
+        - "UNKNOWN"
+    RoomWrite:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        description:
+          type: "string"
+          description: "Mô tả phòng."
+        active:
+          type: "boolean"
+    RoomUpdate:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "name"
+        - "expectedRevision"
+      properties:
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        description:
+          type: "string"
+          description: "Mô tả phòng."
+        active:
+          type: "boolean"
+        expectedRevision:
+          type: "integer"
+          minimum: 1
+    Classroom:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "roomId"
+        - "name"
+        - "description"
+        - "active"
+        - "revision"
+      properties:
+        roomId:
+          "$ref": "#/components/schemas/Id"
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        description:
+          type: "string"
+          description: "Mô tả phòng."
+        active:
+          type: "boolean"
+        revision:
+          type: "integer"
+          minimum: 1
+    ClassroomPage:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Classroom"
+        nextCursor:
+          type: "string"
+          description: "null khi đã hết dữ liệu."
+          nullable: true
+    DeviceWrite:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "name"
+        - "ratedPowerW"
+      properties:
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        ratedPowerW:
+          type: "number"
+          description: "Công suất định mức W."
+          minimum: 0
+        active:
+          type: "boolean"
+    DeviceUpdate:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "name"
+        - "ratedPowerW"
+        - "expectedRevision"
+      properties:
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        ratedPowerW:
+          type: "number"
+          description: "Công suất định mức W."
+          minimum: 0
+        active:
+          type: "boolean"
+        expectedRevision:
+          type: "integer"
+          minimum: 1
+    Device:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "deviceId"
+        - "roomId"
+        - "name"
+        - "ratedPowerW"
+        - "active"
+        - "revision"
+      properties:
+        deviceId:
+          "$ref": "#/components/schemas/Id"
+        roomId:
+          "$ref": "#/components/schemas/Id"
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        ratedPowerW:
+          type: "number"
+          description: "Công suất định mức W."
+          minimum: 0
+        active:
+          type: "boolean"
+        revision:
+          type: "integer"
+          minimum: 1
+    DevicePage:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Device"
+        nextCursor:
+          type: "string"
+          description: "null khi đã hết dữ liệu."
+          nullable: true
+    DeviceState:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "deviceId"
+        - "desired"
+        - "reported"
+        - "connection"
+        - "commandStatus"
+        - "observedAt"
+        - "generation"
+      properties:
+        deviceId:
+          "$ref": "#/components/schemas/Id"
+        desired:
+          "$ref": "#/components/schemas/ResourceState"
+        reported:
+          "$ref": "#/components/schemas/ResourceState"
+        connection:
+          "$ref": "#/components/schemas/ConnectionState"
+        commandStatus:
+          type: "string"
+          nullable: true
+          enum:
+            - "PENDING"
+            - "ACKNOWLEDGED"
+            - "PARTIAL"
+            - "ERROR"
+            - "TIMED_OUT"
+            - "SUPERSEDED"
+            - null
+        observedAt:
+          type: "string"
+          description: "Lần xác nhận gần nhất, ISO 8601 UTC."
+          format: "date-time"
+          pattern: "Z$"
+          nullable: true
+        generation:
+          type: "integer"
+          minimum: 0
+    RoomStatus:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "roomId"
+        - "scope"
+        - "connection"
+        - "presence"
+        - "controlMode"
+        - "deviceStates"
+        - "warningCodes"
+      properties:
+        roomId:
+          "$ref": "#/components/schemas/Id"
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        connection:
+          "$ref": "#/components/schemas/ConnectionState"
+        presence:
+          "$ref": "#/components/schemas/PresenceStatus"
+        controlMode:
+          "$ref": "#/components/schemas/ControlMode"
+        deviceStates:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/DeviceState"
+        warningCodes:
+          type: "array"
+          items:
+            type: "string"
+    Dashboard:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scope"
+        - "asOf"
+        - "rooms"
+        - "energy"
+        - "correlationId"
+      properties:
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        asOf:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        rooms:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/RoomStatus"
+        energy:
+          "$ref": "#/components/schemas/EnergySummary"
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+    OneTimeSchedule:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "name"
+        - "enabled"
+        - "kind"
+        - "startsAt"
+        - "endsAt"
+      properties:
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        enabled:
+          type: "boolean"
+        kind:
+          type: "string"
+          enum:
+            - "ONE_TIME"
+        startsAt:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        endsAt:
+          "$ref": "#/components/schemas/UtcTimestamp"
+    WeeklySchedule:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "name"
+        - "enabled"
+        - "kind"
+        - "startDate"
+        - "weekdays"
+        - "startTime"
+        - "endTime"
+        - "endDayOffset"
+        - "timeZone"
+      properties:
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        enabled:
+          type: "boolean"
+        kind:
+          type: "string"
+          enum:
+            - "WEEKLY"
+        startDate:
+          type: "string"
+          description: "Ngày lịch tại Asia/Ho_Chi_Minh"
+          format: "date"
+        throughDate:
+          type: "string"
+          description: "Ngày lịch tại Asia/Ho_Chi_Minh"
+          format: "date"
+          nullable: true
+        weekdays:
+          type: "array"
+          uniqueItems: true
+          minItems: 1
+          items:
+            type: "string"
+            enum:
+              - "MON"
+              - "TUE"
+              - "WED"
+              - "THU"
+              - "FRI"
+              - "SAT"
+              - "SUN"
+        startTime:
+          type: "string"
+          description: "Giờ địa phương theo HH:mm."
+          pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        endTime:
+          type: "string"
+          description: "Giờ địa phương theo HH:mm."
+          pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        endDayOffset:
+          type: "integer"
+          minimum: 0
+          maximum: 1
+        timeZone:
+          type: "string"
+          enum:
+            - "Asia/Ho_Chi_Minh"
+    ScheduleWrite:
+      oneOf:
+        -
+          "$ref": "#/components/schemas/OneTimeSchedule"
+        -
+          "$ref": "#/components/schemas/WeeklySchedule"
+    ScheduleUpdate:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schedule"
+        - "expectedRevision"
+      properties:
+        schedule:
+          "$ref": "#/components/schemas/ScheduleWrite"
+        expectedRevision:
+          type: "integer"
+          minimum: 1
+    Schedule:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scheduleId"
+        - "roomId"
+        - "scope"
+        - "revision"
+        - "schedule"
+      properties:
+        scheduleId:
+          "$ref": "#/components/schemas/Id"
+        roomId:
+          "$ref": "#/components/schemas/Id"
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        revision:
+          type: "integer"
+          minimum: 1
+        schedule:
+          "$ref": "#/components/schemas/ScheduleWrite"
+    SchedulePage:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Schedule"
+        nextCursor:
+          type: "string"
+          description: "null khi đã hết dữ liệu."
+          nullable: true
+    OverrideWrite:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scope"
+        - "desired"
+      properties:
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        desired:
+          "$ref": "#/components/schemas/DesiredState"
+        durationMinutes:
+          type: "integer"
+          minimum: 5
+          maximum: 120
+          default: 30
+    OverrideCancel:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scope"
+        - "overrideId"
+      properties:
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        overrideId:
+          "$ref": "#/components/schemas/Id"
+    DeviceCommand:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "deviceId"
+        - "commandId"
+        - "generation"
+        - "status"
+        - "attempt"
+        - "reported"
+      properties:
+        deviceId:
+          "$ref": "#/components/schemas/Id"
+        commandId:
+          "$ref": "#/components/schemas/Id"
+        generation:
+          type: "integer"
+          minimum: 1
+        status:
+          "$ref": "#/components/schemas/CommandStatus"
+        attempt:
+          type: "integer"
+          minimum: 0
+          maximum: 2
+        reported:
+          "$ref": "#/components/schemas/ResourceState"
+    Command:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "commandId"
+        - "roomId"
+        - "scope"
+        - "overrideId"
+        - "overrideExpiresAt"
+        - "correlationId"
+        - "status"
+        - "createdAt"
+        - "deadlineAt"
+        - "devices"
+      properties:
+        commandId:
+          "$ref": "#/components/schemas/Id"
+        roomId:
+          "$ref": "#/components/schemas/Id"
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        overrideId:
+          type: "string"
+          description: "Override nếu lệnh liên quan override."
+          nullable: true
+        overrideExpiresAt:
+          type: "string"
+          description: "Hạn override ISO 8601 UTC, nếu có."
+          format: "date-time"
+          pattern: "Z$"
+          nullable: true
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+        status:
+          "$ref": "#/components/schemas/CommandStatus"
+        createdAt:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        deadlineAt:
+          type: "string"
+          description: "Hạn ACK của attempt hiện hành, theo UTC thực."
+          format: "date-time"
+          pattern: "Z$"
+          nullable: true
+        devices:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/DeviceCommand"
+    EnergySummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "baselineKwh"
+        - "ecoclassKwh"
+        - "savedKwh"
+        - "savingRatePct"
+        - "coveragePct"
+        - "quality"
+        - "estimated"
+      properties:
+        baselineKwh:
+          type: "number"
+          description: "kWh ước tính theo lịch."
+          minimum: 0
+        ecoclassKwh:
+          type: "number"
+          description: "kWh xác nhận ON, null nếu thiếu coverage."
+          minimum: 0
+          nullable: true
+        savedKwh:
+          type: "number"
+          description: "Baseline trừ EcoClass, có thể âm."
+          nullable: true
+        savingRatePct:
+          type: "number"
+          description: "Tỷ lệ %, null khi baseline bằng 0 hoặc không đủ dữ liệu."
+          nullable: true
+        coveragePct:
+          type: "number"
+          description: "Tỷ lệ dữ liệu có quan sát hợp lệ."
+          minimum: 0
+          maximum: 100
+        quality:
+          "$ref": "#/components/schemas/DataQuality"
+        estimated:
+          type: "boolean"
+          enum:
+            - true
+    ReportQuery:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scope"
+        - "from"
+        - "to"
+        - "granularity"
+      properties:
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        from:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        to:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        granularity:
+          type: "string"
+          enum:
+            - "DAY"
+            - "WEEK"
+            - "MONTH"
+        roomIds:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Id"
+        deviceIds:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Id"
+    ReportJob:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "jobId"
+        - "query"
+        - "status"
+        - "createdAt"
+        - "correlationId"
+        - "errorCode"
+      properties:
+        jobId:
+          "$ref": "#/components/schemas/Id"
+        query:
+          "$ref": "#/components/schemas/ReportQuery"
+        status:
+          type: "string"
+          enum:
+            - "PENDING"
+            - "RUNNING"
+            - "SUCCEEDED"
+            - "FAILED"
+        createdAt:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+        errorCode:
+          type: "string"
+          description: "Chỉ xuất hiện khi thất bại."
+          nullable: true
+    EnergyRow:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "from"
+        - "to"
+        - "roomId"
+        - "deviceId"
+        - "values"
+      properties:
+        from:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        to:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        roomId:
+          type: "string"
+          description: "null với dòng tổng hợp."
+          nullable: true
+        deviceId:
+          type: "string"
+          description: "null với dòng tổng hợp."
+          nullable: true
+        values:
+          "$ref": "#/components/schemas/EnergySummary"
+    EnergyResult:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "jobId"
+        - "scope"
+        - "from"
+        - "to"
+        - "timezone"
+        - "totals"
+        - "items"
+        - "nextCursor"
+        - "correlationId"
+      properties:
+        jobId:
+          "$ref": "#/components/schemas/Id"
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        from:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        to:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        timezone:
+          type: "string"
+          enum:
+            - "Asia/Ho_Chi_Minh"
+        totals:
+          "$ref": "#/components/schemas/EnergySummary"
+        items:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/EnergyRow"
+        nextCursor:
+          type: "string"
+          description: "Con trỏ phân trang cho bảng/series."
+          nullable: true
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+    Activity:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "eventId"
+        - "scope"
+        - "roomId"
+        - "occurredAt"
+        - "category"
+        - "severity"
+        - "message"
+        - "correlationId"
+      properties:
+        eventId:
+          "$ref": "#/components/schemas/Id"
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        roomId:
+          type: "string"
+          description: "null với sự kiện toàn cục."
+          nullable: true
+        occurredAt:
+          "$ref": "#/components/schemas/UtcTimestamp"
+        category:
+          type: "string"
+          enum:
+            - "SCHEDULE"
+            - "PRESENCE"
+            - "COMMAND"
+            - "ENERGY"
+            - "AUTH"
+            - "SIMULATION"
+            - "SETTINGS"
+            - "SYSTEM"
+        severity:
+          type: "string"
+          enum:
+            - "INFO"
+            - "WARNING"
+            - "ERROR"
+        message:
+          type: "string"
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+    ActivityPage:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Activity"
+        nextCursor:
+          type: "string"
+          description: "null khi đã hết dữ liệu."
+          nullable: true
+    Scenario:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scenarioId"
+        - "name"
+        - "description"
+      properties:
+        scenarioId:
+          "$ref": "#/components/schemas/Id"
+        name:
+          type: "string"
+          description: "Tên hiển thị."
+          minLength: 1
+        description:
+          type: "string"
+    ScenarioPage:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Scenario"
+        nextCursor:
+          type: "string"
+          description: "null khi đã hết dữ liệu."
+          nullable: true
+    SimulationStart:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "scenarioId"
+        - "roomIds"
+      properties:
+        scenarioId:
+          "$ref": "#/components/schemas/Id"
+        roomIds:
+          type: "array"
+          minItems: 1
+          uniqueItems: true
+          items:
+            "$ref": "#/components/schemas/Id"
+    SimulationRun:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "runId"
+        - "scope"
+        - "scenarioId"
+        - "state"
+        - "simulatedAt"
+        - "correlationId"
+        - "rooms"
+      properties:
+        runId:
+          "$ref": "#/components/schemas/Id"
+        scope:
+          "$ref": "#/components/schemas/DataScope"
+        scenarioId:
+          "$ref": "#/components/schemas/Id"
+        state:
+          type: "string"
+          enum:
+            - "PENDING"
+            - "RUNNING"
+            - "STOPPING"
+            - "STOPPED"
+            - "FAILED"
+        simulatedAt:
+          type: "string"
+          description: "Đồng hồ mô phỏng ISO 8601 UTC."
+          format: "date-time"
+          pattern: "Z$"
+          nullable: true
+        correlationId:
+          "$ref": "#/components/schemas/Id"
+        rooms:
+          type: "array"
+          description: "Ánh xạ từ các phòng vận hành đã chọn sang phòng trong scope demo. Mảng có thể rỗng khi job còn PENDING."
+          items:
+            type: "object"
+            additionalProperties: false
+            required:
+              - "sourceRoomId"
+              - "roomId"
+            properties:
+              sourceRoomId:
+                "$ref": "#/components/schemas/Id"
+              roomId:
+                "$ref": "#/components/schemas/Id"
+    SimulationPresence:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "roomId"
+        - "present"
+      properties:
+        roomId:
+          "$ref": "#/components/schemas/Id"
+        present:
+          type: "boolean"
+    Settings:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "absenceGraceMinutes"
+        - "frontendPollingSeconds"
+        - "defaultOverrideMinutes"
+        - "sensorHeartbeatSeconds"
+        - "offlineThresholdSeconds"
+        - "ackTimeoutSeconds"
+        - "maxRetries"
+        - "adminSessionHours"
+        - "scheduledEvaluationMinutes"
+        - "displayTimezone"
+        - "storageTimezone"
+        - "revision"
+      properties:
+        absenceGraceMinutes:
+          type: "integer"
+          minimum: 0
+        frontendPollingSeconds:
+          type: "integer"
+          minimum: 1
+        defaultOverrideMinutes:
+          type: "integer"
+          minimum: 5
+          maximum: 120
+        sensorHeartbeatSeconds:
+          type: "integer"
+          minimum: 1
+        offlineThresholdSeconds:
+          type: "integer"
+          minimum: 1
+        ackTimeoutSeconds:
+          type: "integer"
+          minimum: 1
+        maxRetries:
+          type: "integer"
+          minimum: 0
+          maximum: 2
+        adminSessionHours:
+          type: "integer"
+          minimum: 1
+          maximum: 8
+        scheduledEvaluationMinutes:
+          type: "integer"
+          minimum: 1
+        displayTimezone:
+          type: "string"
+          enum:
+            - "Asia/Ho_Chi_Minh"
+        storageTimezone:
+          type: "string"
+          enum:
+            - "UTC"
+        revision:
+          type: "integer"
+          minimum: 1
+    SettingsUpdate:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "expectedRevision"
+      properties:
+        absenceGraceMinutes:
+          type: "integer"
+          minimum: 0
+        defaultOverrideMinutes:
+          type: "integer"
+          minimum: 5
+          maximum: 120
+        expectedRevision:
+          type: "integer"
+          minimum: 1

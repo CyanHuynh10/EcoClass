@@ -33,10 +33,11 @@ Bộ xử lý năng lượng ghi dữ liệu lên S3 để Athena truy vấn. Re
 
 ```text
 EcoClass/
+├── docs/                    # Kiến trúc, mô hình dữ liệu và quy ước tích hợp
 ├── frontend/package.json
 ├── backend/package.json
 ├── simulator/package.json
-├── shared/package.json
+├── shared/                  # REST/MQTT Contract, kiểu TypeScript và kiểm tra contract
 ├── README.md
 ├── package.json
 ├── package-lock.json
@@ -45,9 +46,12 @@ EcoClass/
 
 Bốn workspace dành cho website, backend, simulator và các thành phần TypeScript dùng chung.
 
+- [Sơ đồ kiến trúc AWS](docs/architecture/architecture.png) và [mô hình dữ liệu](docs/data-model.md).
+- [Quy ước tích hợp](docs/design-contract.md), [OpenAPI 3.0](shared/contracts/openapi.yaml) và [MQTT Contract](shared/contracts/mqtt.md).
+
 ## Thiết lập môi trường
 
-Cần Git, Node.js 24.x và npm 11.x. Tại thư mục gốc của bản checkout, chạy:
+Cần Git, Node.js 24.x và npm 11.x. Chạy các lệnh sau tại thư mục gốc của bản checkout.
 
 ```sh
 git --version
@@ -55,6 +59,7 @@ node --version
 npm --version
 npm ci
 npm ls --workspaces --depth=0
+npm run check:contracts --workspace @ecoclass/shared
 ```
 
-`npm ci` thiết lập liên kết giữa các workspace theo lockfile. Nền tảng hiện gồm manifest workspace và cấu hình Git. Ở Phase 01, sản phẩm đang trong quá trình khởi tạo, chưa có lệnh chạy website, backend hoặc simulator. Tài nguyên AWS thuộc các phase triển khai sau.
+`npm ci` thiết lập liên kết giữa các workspace theo lockfile. Phase 02 có tài liệu thiết kế, REST/MQTT Contract, kiểu TypeScript và lệnh kiểm tra contract. Website, backend, simulator và tài nguyên AWS thuộc các phase triển khai sau.
