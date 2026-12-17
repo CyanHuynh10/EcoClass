@@ -35,7 +35,8 @@ Bộ xử lý năng lượng ghi dữ liệu lên S3 để Athena truy vấn. Re
 EcoClass/
 ├── docs/                    # Kiến trúc, mô hình dữ liệu và quy ước tích hợp
 ├── frontend/package.json
-├── backend/package.json
+├── backend/                 # Lambda kiểm tra nền tảng
+├── infrastructure/          # AWS SAM và CloudFormation
 ├── simulator/package.json
 ├── shared/                  # REST/MQTT Contract, kiểu TypeScript và kiểm tra contract
 ├── README.md
@@ -48,6 +49,7 @@ Bốn workspace dành cho website, backend, simulator và các thành phần Typ
 
 - [Sơ đồ kiến trúc AWS](docs/architecture/architecture.png) và [mô hình dữ liệu](docs/data-model.md).
 - [Quy ước tích hợp](docs/design-contract.md), [OpenAPI 3.0](shared/contracts/openapi.yaml) và [MQTT Contract](shared/contracts/mqtt.md).
+- [Thiết lập và kiểm tra nền tảng AWS](docs/aws-foundation.md).
 
 ## Thiết lập môi trường
 
@@ -60,6 +62,7 @@ npm --version
 npm ci
 npm ls --workspaces --depth=0
 npm run check:contracts --workspace @ecoclass/shared
+npm run test:foundation --workspace @ecoclass/backend
 ```
 
-`npm ci` thiết lập liên kết giữa các workspace theo lockfile. Phase 02 có tài liệu thiết kế, REST/MQTT Contract, kiểu TypeScript và lệnh kiểm tra contract. Website, backend, simulator và tài nguyên AWS thuộc các phase triển khai sau.
+`npm ci` thiết lập liên kết giữa các workspace theo lockfile. Phase 03 bổ sung Lambda health check và template cho bucket S3 private, Lambda và nhóm log CloudWatch. Kiểm thử local kiểm tra bundle và hành vi của health check với S3 stub. Kết quả triển khai thật phụ thuộc phiên Learner Lab đã xác minh.

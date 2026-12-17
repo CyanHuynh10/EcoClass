@@ -5,6 +5,9 @@
 /docs/info.md
 /docs/project-status.md
 
+# Minh chứng giữ riêng để nộp trực tiếp
+/evidence/private/
+
 # Thông tin xác thực và cấu hình cục bộ
 .env
 .env.*

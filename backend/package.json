@@ -1,5 +1,17 @@
 {
   "name": "@ecoclass/backend",
   "version": "0.1.0",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1190.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "build:foundation": "tsc -p tsconfig.json && esbuild src/foundation-health.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/foundation-health.js",
+    "test:foundation": "npm run build:foundation && node --test test/foundation-health.test.cjs"
+  }
 }

@@ -1,0 +1,41 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: EcoClass private storage for energy, Athena results, and SAM code artifacts.
+
+Parameters:
+  FoundationBucketName:
+    Type: String
+    MinLength: 11
+    MaxLength: 63
+    AllowedPattern: '^ecoclass-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+    ConstraintDescription: Use a globally unique ecoclass- name with lowercase letters, digits, and hyphens.
+
+Resources:
+  FoundationBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref FoundationBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+Outputs:
+  FoundationBucketName:
+    Description: Private bucket name for SAM packaging and future project data.
+    Value: !Ref FoundationBucket
+  FoundationBucketArn:
+    Description: ARN of the project bucket.
+    Value: !GetAtt FoundationBucket.Arn

@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: EcoClass foundation health check using the existing Learner Lab role.
+
+Parameters:
+  FoundationBucketName:
+    Type: String
+    MinLength: 11
+    MaxLength: 63
+    AllowedPattern: '^ecoclass-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+  LabRolePath:
+    Type: String
+    Default: LabRole
+    AllowedPattern: '^([A-Za-z0-9+=,.@_-]+/)*LabRole$'
+    ConstraintDescription: Use the existing LabRole name with its IAM path, without a leading slash.
+
+Resources:
+  FoundationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-health'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  FoundationHealth:
+    Type: AWS::Serverless::Function
+    DependsOn: FoundationLogGroup
+    Metadata:
+      SkipBuild: true
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-health'
+      Description: Check S3 access for the EcoClass foundation bucket.
+      CodeUri: ../backend/dist/
+      Handler: foundation-health.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - x86_64
+      MemorySize: 128
+      Timeout: 10
+      Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${LabRolePath}'
+      Environment:
+        Variables:
+          FOUNDATION_BUCKET_NAME: !Ref FoundationBucketName
+          FOUNDATION_BUCKET_OWNER: !Ref AWS::AccountId
+      Tags:
+        Project: EcoClass
+        Owner: HuynhTruong-24110064
+
+Outputs:
+  FoundationFunctionName:
+    Description: Invoke this Lambda directly to check S3 connectivity.
+    Value: !Ref FoundationHealth
+  FoundationLogGroupName:
+    Description: Structured logs for foundation health invocations.
+    Value: !Ref FoundationLogGroup
