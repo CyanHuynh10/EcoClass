@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+@theme {
+  /* Bảng màu chính Eco-Neobrutalism (Light Mode) */
+  --color-eco-forest: #18382E;
+  --color-eco-mint: #A5E8C5;
+  --color-eco-white: #FFFFFF;
+  --color-eco-canvas: #F3F5F4;
+  --color-eco-sage: #DCE7E0;
+  --color-eco-ink: #141A17;
+
+  /* Màu ngữ nghĩa hỗ trợ (luôn đi cùng nhãn chữ & icon) */
+  --color-eco-warning-bg: #FEF0C7;
+  --color-eco-warning-ink: #78350F;
+  --color-eco-danger-bg: #FEE2E2;
+  --color-eco-danger-ink: #7F1D1D;
+  --color-eco-info-bg: #E0F2FE;
+  --color-eco-info-ink: #0C4A6E;
+
+  /* Typography: ưu tiên bộ font SVN theo info.md mục 5, fallback tạm sang system font khi chưa có webfont asset trong repo */
+  --font-display: 'SVN-Cintra', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-heading: 'SVN-Merge', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-body: 'SVN-Oscine', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Hard shadows đặc trưng Eco-Neobrutalism */
+  --shadow-brutal-sm: 2px 2px 0px #141A17;
+  --shadow-brutal: 4px 4px 0px #141A17;
+  --shadow-brutal-lg: 6px 6px 0px #141A17;
+}
+
+:root {
+  color-scheme: light;
+  font-family: var(--font-body);
+  background-color: var(--color-eco-canvas);
+  color: var(--color-eco-ink);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-eco-canvas);
+  color: var(--color-eco-ink);
+  font-family: var(--font-body);
+}
+
+/* Nền lưới chấm mảnh nhẹ đặc trưng kiến trúc kỹ thuật, giữ độ tương phản cao */
+.eco-canvas-grid {
+  background-color: var(--color-eco-canvas);
+  background-image: radial-gradient(rgba(24, 56, 46, 0.11) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Viền và tương tác bấm đặc trưng Eco-Neobrutalism */
+.eco-surface {
+  border: 2px solid #141A17;
+  box-shadow: 4px 4px 0px #141A17;
+}
+
+.eco-surface-sm {
+  border: 2px solid #141A17;
+  box-shadow: 2px 2px 0px #141A17;
+}
+
+.eco-interactive {
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.eco-interactive:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px #141A17;
+}
+
+.eco-interactive:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #141A17;
+}
+
+.eco-interactive-sm {
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.eco-interactive-sm:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0px #141A17;
+}
+
+.eco-interactive-sm:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 0px 0px 0px #141A17;
+}
+
+/* Vòng focus bàn phím rõ ràng, dễ quan sát trên Light Mode */
+*:focus-visible {
+  outline: 3px solid #18382E;
+  outline-offset: 2px;
+}
+
+@keyframes eco-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.eco-skeleton {
+  background: linear-gradient(90deg, #DCE7E0 25%, #EEF4F0 50%, #DCE7E0 75%);
+  background-size: 200% 100%;
+  animation: eco-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eco-interactive,
+  .eco-interactive-sm {
+    transition: none;
+  }
+  .eco-interactive:hover:not(:disabled),
+  .eco-interactive:active:not(:disabled),
+  .eco-interactive-sm:hover:not(:disabled),
+  .eco-interactive-sm:active:not(:disabled) {
+    transform: none;
+  }
+  .eco-skeleton {
+    animation: none;
+  }
+}
