@@ -1,0 +1,252 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: EcoClass Core Backend DynamoDB tables.
+
+Resources:
+  Classrooms:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  Devices:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  Schedules:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  RoomStates:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  DeviceStates:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  ActivityLogs:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: RoomDayIndex
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  SystemConfig:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  AdminSessions:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttlEpochSeconds
+        Enabled: true
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  WorkItems:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      # DynamoDB mã hóa bằng khóa do AWS sở hữu theo mặc định.
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: DueIndex
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: ttlEpochSeconds
+        Enabled: true
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+Outputs:
+  ClassroomsTableName:
+    Value: !Ref Classrooms
+  DevicesTableName:
+    Value: !Ref Devices
+  SchedulesTableName:
+    Value: !Ref Schedules
+  RoomStatesTableName:
+    Value: !Ref RoomStates
+  DeviceStatesTableName:
+    Value: !Ref DeviceStates
+  ActivityLogsTableName:
+    Value: !Ref ActivityLogs
+  SystemConfigTableName:
+    Value: !Ref SystemConfig
+  AdminSessionsTableName:
+    Value: !Ref AdminSessions
+  WorkItemsTableName:
+    Value: !Ref WorkItems

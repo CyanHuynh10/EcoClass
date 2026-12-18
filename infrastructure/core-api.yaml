@@ -1,0 +1,205 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: EcoClass Phase 04 Core Backend REST API.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: operating
+    AllowedPattern: '^[a-z0-9-]+$'
+  LabRolePath:
+    Type: String
+    Default: LabRole
+    AllowedPattern: '^([A-Za-z0-9+=,.@_-]+/)*LabRole$'
+  ClassroomsTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  DevicesTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  SchedulesTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  WorkItemsTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  SystemConfigTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  AdminSessionsTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+
+Resources:
+  CoreApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub '${AWS::StackName}-rest'
+      StageName: api
+      OpenApiVersion: 3.0.3
+      EndpointConfiguration: REGIONAL
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          DataTraceEnabled: false
+          ThrottlingBurstLimit: 12
+          ThrottlingRateLimit: 6
+      Tags:
+        Project: EcoClass
+        Owner: HuynhTruong-24110064
+
+  CoreLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-http'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  CoreFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: CoreLogGroup
+    Metadata:
+      SkipBuild: true
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-http'
+      Description: Session-protected EcoClass Core Backend.
+      CodeUri: ../backend/dist/lambda/core/
+      Handler: index.handler
+      Runtime: nodejs24.x
+      MemorySize: 512
+      Timeout: 15
+      Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${LabRolePath}'
+      Tags:
+        Project: EcoClass
+        Owner: HuynhTruong-24110064
+      Environment:
+        Variables:
+          CORE_ENV: !Ref Environment
+          CLASSROOMS_TABLE: !Ref ClassroomsTableName
+          DEVICES_TABLE: !Ref DevicesTableName
+          SCHEDULES_TABLE: !Ref SchedulesTableName
+          WORK_ITEMS_TABLE: !Ref WorkItemsTableName
+          SYSTEM_CONFIG_TABLE: !Ref SystemConfigTableName
+          ADMIN_SESSIONS_TABLE: !Ref AdminSessionsTableName
+      Events:
+        Login:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/auth/login
+            Method: POST
+        GetSession:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/auth/session
+            Method: GET
+        Logout:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/auth/logout
+            Method: POST
+        ListClassrooms:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms
+            Method: GET
+        CreateClassroom:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms
+            Method: POST
+        GetClassroom:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}
+            Method: GET
+        UpdateClassroom:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}
+            Method: PUT
+        RetireClassroom:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}
+            Method: DELETE
+        ListDevices:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/devices
+            Method: GET
+        CreateDevice:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/devices
+            Method: POST
+        GetDevice:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/devices/{deviceId}
+            Method: GET
+        UpdateDevice:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/devices/{deviceId}
+            Method: PUT
+        RetireDevice:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/devices/{deviceId}
+            Method: DELETE
+        ListSchedules:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/schedules
+            Method: GET
+        CreateSchedule:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/schedules
+            Method: POST
+        GetSchedule:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/schedules/{scheduleId}
+            Method: GET
+        UpdateSchedule:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/schedules/{scheduleId}
+            Method: PUT
+        CancelSchedule:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/schedules/{scheduleId}
+            Method: DELETE
+
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${CoreApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api/v1'
+  ApiId:
+    Value: !Ref CoreApi
+  FunctionName:
+    Value: !Ref CoreFunction
+  LogGroupName:
+    Value: !Ref CoreLogGroup

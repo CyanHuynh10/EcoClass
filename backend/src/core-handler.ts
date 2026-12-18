@@ -1,0 +1,47 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { createCoreApi } from './core-api.js';
+import { CoreAuth } from './core-auth.js';
+import { CoreService } from './core-service.js';
+import { CoreStore } from './core-store.js';
+
+type ApiEvent = Parameters<ReturnType<typeof createCoreApi>>[0] & {
+  requestContext: { apiId: string; domainName: string; stage: string };
+};
+
+function setting(name: string) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing configuration: ${name}`);
+  return value;
+}
+
+const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const environment = setting('CORE_ENV');
+const service = new CoreService(new CoreStore(client, {
+  Classrooms: setting('CLASSROOMS_TABLE'),
+  Devices: setting('DEVICES_TABLE'),
+  Schedules: setting('SCHEDULES_TABLE'),
+  WorkItems: setting('WORK_ITEMS_TABLE'),
+}), environment);
+const configTable = setting('SYSTEM_CONFIG_TABLE');
+const sessionsTable = setting('ADMIN_SESSIONS_TABLE');
+let api: { origin: string; run: ReturnType<typeof createCoreApi> } | undefined;
+
+export async function handler(event: ApiEvent) {
+  const context = event.requestContext;
+  const host = `${context?.apiId}.execute-api.${setting('AWS_REGION')}.amazonaws.com`;
+  if (context?.stage !== 'api' || !/^[a-z0-9]+$/.test(context.apiId) || context.domainName !== host) {
+    throw new Error('Unexpected REST API routing context');
+  }
+  const origin = `https://${host}`;
+  if (api?.origin !== origin) {
+    const auth = new CoreAuth(client, configTable, sessionsTable, environment, origin);
+    api = { origin, run: createCoreApi(service, auth) };
+  }
+  const path = event.path.startsWith('/api/') ? event.path : '/api' + event.path;
+  const result = await api.run({ ...event, path });
+  console.log(JSON.stringify({
+    event: 'core_request', correlationId: result.headers['X-Correlation-Id'], statusCode: result.statusCode,
+  }));
+  return result;
+}

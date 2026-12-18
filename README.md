@@ -35,7 +35,7 @@ Bộ xử lý năng lượng ghi dữ liệu lên S3 để Athena truy vấn. Re
 EcoClass/
 ├── docs/                    # Kiến trúc, mô hình dữ liệu và quy ước tích hợp
 ├── frontend/package.json
-├── backend/                 # Lambda kiểm tra nền tảng
+├── backend/                 # Lambda kiểm tra nền tảng và lớp nghiệp vụ Core Backend
 ├── infrastructure/          # AWS SAM và CloudFormation
 ├── simulator/package.json
 ├── shared/                  # REST/MQTT Contract, kiểu TypeScript và kiểm tra contract
@@ -50,6 +50,7 @@ Bốn workspace dành cho website, backend, simulator và các thành phần Typ
 - [Sơ đồ kiến trúc AWS](docs/architecture/architecture.png) và [mô hình dữ liệu](docs/data-model.md).
 - [Quy ước tích hợp](docs/design-contract.md), [OpenAPI 3.0](shared/contracts/openapi.yaml) và [MQTT Contract](shared/contracts/mqtt.md).
 - [Thiết lập và kiểm tra nền tảng AWS](docs/aws-foundation.md).
+- [Core Backend, kiểm thử cục bộ và hạ tầng dữ liệu](docs/core-backend.md).
 
 ## Thiết lập môi trường
 

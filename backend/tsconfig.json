@@ -6,5 +6,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src/foundation-health.ts"]
+  "include": ["src/**/*.ts"]
 }
