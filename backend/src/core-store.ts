@@ -66,6 +66,24 @@ export class CoreStore {
     };
   }
 
+  async revisions<T>(table: Table, pk: string, prefix: string, limit: number, after?: string) {
+    // Đọc các bản revision bất biến để dựng lịch sử công suất và lịch học theo thời điểm hiệu lực.
+    const page = await this.client.send(new QueryCommand({
+      TableName: this.table(table),
+      ConsistentRead: true,
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      FilterExpression: '#current = :current',
+      ExpressionAttributeNames: { '#current': 'isCurrent' },
+      ExpressionAttributeValues: { ':pk': pk, ':prefix': prefix, ':current': false },
+      ExclusiveStartKey: after ? { PK: pk, SK: after } : undefined,
+      Limit: limit,
+    }));
+    return {
+      items: (page.Items ?? []) as T[],
+      after: page.LastEvaluatedKey?.SK as string | undefined,
+    };
+  }
+
   async due<T>(partition: string, at: string): Promise<T[]> {
     const page = await this.client.send(new QueryCommand({
       TableName: this.table('WorkItems'), IndexName: 'DueIndex',

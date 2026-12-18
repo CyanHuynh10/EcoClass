@@ -4,6 +4,8 @@ import { listActivity } from './activity-service.js';
 import { automationDefaults, sensorConnection } from './automation-policy.js';
 import type { CommandWorkItem } from './command-worker.js';
 import { demoKey, demoScenarios, projectDemo, queueDemo, readDemo, type DemoRoom, type DemoRun } from './demo-run.js';
+import { defaultEnergyPolicy } from './energy-policy.js';
+import { EnergyService } from './energy-service.js';
 import { activeOverride, overrideDueKey, overrideKey, projectOverride, type OverrideGroup, type OverrideSlot } from './manual-control.js';
 import { CoreError, digest, revisionConflict, type CoreStore, type Key, type Table, type Write } from './core-store.js';
 import { hasOverlappingOccurrences, hasValidScheduleWindow, schedulesOverlap } from './schedule-overlap.js';
@@ -79,11 +81,16 @@ function cursorOf(filter: string, token?: string): Cursor {
 }
 
 export class CoreService {
+  private readonly energy: EnergyService;
+
   constructor(
     private readonly store: Store,
     private readonly environment: string,
     private readonly clock = () => new Date(),
-  ) {}
+    energy?: EnergyService,
+  ) {
+    this.energy = energy ?? new EnergyService(store, undefined, undefined, environment, defaultEnergyPolicy, clock);
+  }
 
   private classrooms(scope = operating) {
     return `ENV#${this.environment}#SCOPE#${scope}`;
@@ -629,5 +636,40 @@ export class CoreService {
 
   cancelSchedule(roomId: string, scheduleId: string, expected: number) {
     return this.writeSchedule(roomId, scheduleId, undefined, expected);
+  }
+
+  private async listRoomStatuses(scope: string): Promise<Schemas['RoomStatus'][]> {
+    if (scope.startsWith('DEMO:')) {
+      const run = await readDemo(this.store, scope.slice(5), this.environment);
+      return Promise.all(run.snapshot.map(({ roomId }) => this.getRoomStatus(roomId, scope)));
+    }
+    const roomIds: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.listClassrooms({ scope, cursor, limit: 100 });
+      roomIds.push(...page.items.filter((room) => room.active).map((room) => room.roomId));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return Promise.all(roomIds.map((roomId) => this.getRoomStatus(roomId, scope)));
+  }
+
+  getDashboard(filters: { scope?: string; from?: string; to?: string }, correlationId: string) {
+    return this.energy.getDashboard(filters, correlationId, (scope) => this.listRoomStatuses(scope));
+  }
+
+  createEnergyReport(input: Schemas['ReportQuery'], actor: string, token: string, correlationId: string) {
+    return this.energy.createEnergyReport(input, actor, token, correlationId);
+  }
+
+  getEnergyReportJob(jobId: string, scope?: string) {
+    return this.energy.getEnergyReportJob(jobId, scope);
+  }
+
+  getEnergyResult(jobId: string, filters: { scope?: string; cursor?: string; limit?: number }, correlationId: string) {
+    return this.energy.getEnergyResult(jobId, filters, correlationId);
+  }
+
+  downloadEnergyCsv(jobId: string, scope?: string) {
+    return this.energy.downloadEnergyCsv(jobId, scope);
   }
 }

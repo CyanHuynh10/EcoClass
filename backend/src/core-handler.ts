@@ -1,10 +1,14 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
+import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { createCoreApi } from './core-api.js';
 import { CoreAuth } from './core-auth.js';
 import { CoreService } from './core-service.js';
 import { CoreStore } from './core-store.js';
+import { AwsEnergyLakeAdapter } from './energy-athena.js';
+import { readEnergyPolicyFromEnv } from './energy-policy.js';
+import { EnergyService } from './energy-service.js';
 
 type ApiEvent = Parameters<ReturnType<typeof createCoreApi>>[0] & {
   requestContext: { apiId: string; domainName: string; stage: string };
@@ -18,7 +22,7 @@ function setting(name: string) {
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const environment = setting('CORE_ENV');
-const service = new CoreService(new CoreStore(client, {
+const store = new CoreStore(client, {
   Classrooms: setting('CLASSROOMS_TABLE'),
   Devices: setting('DEVICES_TABLE'),
   Schedules: setting('SCHEDULES_TABLE'),
@@ -27,7 +31,29 @@ const service = new CoreService(new CoreStore(client, {
   DeviceStates: setting('DEVICE_STATES_TABLE'),
   SystemConfig: setting('SYSTEM_CONFIG_TABLE'),
   ActivityLogs: setting('ACTIVITY_LOGS_TABLE'),
-}), environment);
+});
+const energyPolicy = readEnergyPolicyFromEnv();
+const energyLake = process.env.ENERGY_BUCKET && process.env.ENERGY_GLUE_DATABASE && process.env.ENERGY_ATHENA_WORKGROUP
+  ? new AwsEnergyLakeAdapter({
+    bucket: process.env.ENERGY_BUCKET,
+    database: process.env.ENERGY_GLUE_DATABASE,
+    workGroup: process.env.ENERGY_ATHENA_WORKGROUP,
+    policy: energyPolicy,
+  })
+  : undefined;
+const sqs = process.env.ENERGY_REPORT_QUEUE_URL ? new SQSClient({}) : undefined;
+const energyQueue = sqs && process.env.ENERGY_REPORT_QUEUE_URL
+  ? {
+    async enqueue(message: { jobId: string; scope: string; env: string }) {
+      await sqs.send(new SendMessageCommand({
+        QueueUrl: process.env.ENERGY_REPORT_QUEUE_URL!,
+        MessageBody: JSON.stringify(message),
+      }));
+    },
+  }
+  : undefined;
+const energy = new EnergyService(store, energyLake, energyQueue, environment, energyPolicy);
+const service = new CoreService(store, environment, () => new Date(), energy);
 const configTable = setting('SYSTEM_CONFIG_TABLE');
 const sessionsTable = setting('ADMIN_SESSIONS_TABLE');
 const events = new EventBridgeClient({ maxAttempts: 1 });

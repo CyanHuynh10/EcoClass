@@ -38,6 +38,24 @@ Parameters:
   AdminSessionsTableName:
     Type: String
     AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  EnergyBucketName:
+    Type: String
+    Default: ''
+  EnergyGlueDatabaseName:
+    Type: String
+    Default: ''
+  EnergyAthenaWorkGroupName:
+    Type: String
+    Default: ''
+  EnergyReportQueueUrl:
+    Type: String
+    Default: ''
+
+Conditions:
+  HasEnergyBucket: !Not [!Equals [!Ref EnergyBucketName, '']]
+  HasEnergyGlue: !Not [!Equals [!Ref EnergyGlueDatabaseName, '']]
+  HasEnergyWorkGroup: !Not [!Equals [!Ref EnergyAthenaWorkGroupName, '']]
+  HasEnergyQueue: !Not [!Equals [!Ref EnergyReportQueueUrl, '']]
 
 Resources:
   CoreApi:
@@ -96,6 +114,10 @@ Resources:
           ACTIVITY_LOGS_TABLE: !Ref ActivityLogsTableName
           SYSTEM_CONFIG_TABLE: !Ref SystemConfigTableName
           ADMIN_SESSIONS_TABLE: !Ref AdminSessionsTableName
+          ENERGY_BUCKET: !If [HasEnergyBucket, !Ref EnergyBucketName, !Ref 'AWS::NoValue']
+          ENERGY_GLUE_DATABASE: !If [HasEnergyGlue, !Ref EnergyGlueDatabaseName, !Ref 'AWS::NoValue']
+          ENERGY_ATHENA_WORKGROUP: !If [HasEnergyWorkGroup, !Ref EnergyAthenaWorkGroupName, !Ref 'AWS::NoValue']
+          ENERGY_REPORT_QUEUE_URL: !If [HasEnergyQueue, !Ref EnergyReportQueueUrl, !Ref 'AWS::NoValue']
       Events:
         Login:
           Type: Api
@@ -240,6 +262,36 @@ Resources:
           Properties:
             RestApiId: !Ref CoreApi
             Path: /v1/control/commands/{commandId}
+            Method: GET
+        GetDashboard:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/dashboard
+            Method: GET
+        CreateEnergyReport:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/energy/reports
+            Method: POST
+        GetEnergyReportJob:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/energy/reports/{jobId}
+            Method: GET
+        GetEnergyResult:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/energy/reports/{jobId}/result
+            Method: GET
+        DownloadEnergyCsv:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/energy/reports/{jobId}/csv
             Method: GET
 
         CancelDeviceOverride:

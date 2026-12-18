@@ -126,11 +126,13 @@ export class CommandWorker {
     await Promise.all(jobs.map((job) => this.enqueue(job)));
   }
 
-  async retire(deviceId: string) {
+  async retire(deviceId: string, businessTime?: (wallTime: Date) => Date) {
     const state = await this.store.get<State>('DeviceStates', this.deviceKey(deviceId));
     if (!state) return;
     if (state.desired !== 'UNKNOWN') {
       const job = state.commandId ? await this.store.get<Job>('WorkItems', this.commandKey(state.commandId)) : undefined;
+      const now = this.clock();
+      const nowIso = now.toISOString();
       const next: State = {
         ...state, desired: 'UNKNOWN', reported: 'UNKNOWN', observedAt: null, revision: state.revision + 1,
       };
@@ -139,6 +141,18 @@ export class CommandWorker {
         next.commandStatus = 'SUPERSEDED';
         writes.push(this.store.replace('WorkItems', this.end(job, 'SUPERSEDED'), 'revision', job.revision));
       }
+      // Ghi dấu chuyển trạng thái UNKNOWN khi ngừng sử dụng thiết bị để giữ lịch sử trước mốc retire.
+      writes.push(this.store.newItem('ActivityLogs', {
+        ...activityItem({
+          eventId: digest([this.roomId, deviceId, state.revision, 'RETIRED']),
+          correlationId: job?.correlationId ?? digest([this.roomId, deviceId, state.revision]),
+          scope: this.scope, roomId: this.roomId, occurredAt: nowIso,
+          category: 'COMMAND', severity: 'INFO', message: `Thiết bị ${deviceId} đã ngừng sử dụng.`,
+        }),
+        deviceId, reported: 'UNKNOWN', previousReported: state.reported, quality: 'UNKNOWN',
+        receivedAt: nowIso, businessObservedAt: (businessTime ? businessTime(now) : now).toISOString(),
+        kind: 'REPORTED_TRANSITION', generation: state.generation,
+      }));
       writes.push(this.store.replace('DeviceStates', next, 'revision', state.revision));
       if (!(await this.store.commit(writes))) throw new Error('Device changed during retirement');
     }
@@ -152,7 +166,7 @@ export class CommandWorker {
     }
   }
 
-  async process(message: WorkMessage) {
+  async process(message: WorkMessage, businessTime?: (wallTime: Date) => Date) {
     const job = await this.store.get<Job>('WorkItems', this.commandKey(message.commandId));
     if (job?.status !== 'PENDING' || job.roomId !== this.roomId || job.generation !== message.generation
       || job.attempt !== message.attempt || job.phase !== message.phase) return;
@@ -175,7 +189,7 @@ export class CommandWorker {
     }
     if (job.phase === 'WAIT') {
       if (job.attempt === automationDefaults.maxRetries) {
-        await this.finish(job, state, 'TIMED_OUT');
+        await this.finish(job, state, 'TIMED_OUT', undefined, businessTime);
         return;
       }
       const next = this.move(job, 'SEND', (job.attempt + 1) as Attempt, new Date(now).toISOString());
@@ -210,29 +224,42 @@ export class CommandWorker {
     }
   }
 
-  private async finish(job: Job, state: State, status: Job['status'], reported?: ReportedDevice) {
+  private async finish(
+    job: Job, state: State, status: Job['status'], reported?: ReportedDevice,
+    businessTime?: (wallTime: Date) => Date,
+  ) {
     const next: State = { ...state, commandStatus: status, revision: state.revision + 1 };
     const writes = [];
+    const now = this.clock();
+    const nowIso = now.toISOString();
     if (reported) {
       next.reported = reported.state;
       next.observedAt = reported.observedAt;
       const correlationId = job.correlationId;
-      const time = new Date(reported.observedAt).toISOString();
+      const observedDate = new Date(reported.observedAt);
+      const time = observedDate.toISOString();
       const eventId = digest([job.commandId, 'reported']);
       writes.push(this.store.newItem('ActivityLogs', {
         ...activityItem({ eventId, correlationId, scope: this.scope, roomId: this.roomId,
           occurredAt: time, category: 'COMMAND', severity: 'INFO', message: `Thiết bị ${job.deviceId} xác nhận ${reported.state}.` }),
-        deviceId: job.deviceId, reported: reported.state, previousReported: state.reported,
-        receivedAt: this.clock().toISOString(), kind: 'REPORTED_TRANSITION', generation: job.generation,
+        deviceId: job.deviceId, reported: reported.state, previousReported: state.reported, quality: 'COMPLETE',
+        receivedAt: nowIso, businessObservedAt: (businessTime ? businessTime(observedDate) : observedDate).toISOString(),
+        kind: 'REPORTED_TRANSITION', generation: job.generation,
         ...(job.power ? { ratedPowerW: job.power.ratedPowerW, powerRevision: job.power.revision } : {}),
       }));
     } else if (status === 'TIMED_OUT' || status === 'ERROR') {
-      writes.push(this.store.newItem('ActivityLogs', activityItem({
-        eventId: digest([job.commandId, status]), correlationId: job.correlationId,
-        scope: this.scope, roomId: this.roomId, occurredAt: this.clock().toISOString(),
-        category: 'COMMAND', severity: 'ERROR',
-        message: status === 'TIMED_OUT' ? `Hết hạn xác nhận thiết bị ${job.deviceId}.` : `Thiết bị ${job.deviceId} báo lỗi lệnh.`,
-      })));
+      // Lệnh hết hạn hoặc lỗi khiến trạng thái xác nhận không còn đảm bảo.
+      writes.push(this.store.newItem('ActivityLogs', {
+        ...activityItem({
+          eventId: digest([job.commandId, status]), correlationId: job.correlationId,
+          scope: this.scope, roomId: this.roomId, occurredAt: nowIso,
+          category: 'COMMAND', severity: 'ERROR',
+          message: status === 'TIMED_OUT' ? `Hết hạn xác nhận thiết bị ${job.deviceId}.` : `Thiết bị ${job.deviceId} báo lỗi lệnh.`,
+        }),
+        deviceId: job.deviceId, reported: 'UNKNOWN', previousReported: state.reported, quality: 'UNKNOWN',
+        receivedAt: nowIso, businessObservedAt: (businessTime ? businessTime(now) : now).toISOString(),
+        kind: 'REPORTED_TRANSITION', generation: job.generation,
+      }));
     }
     return this.store.commit([
       ...writes, this.store.replace('WorkItems', { ...this.end(job, status), finalReported: next.reported },
@@ -241,7 +268,7 @@ export class CommandWorker {
     ]);
   }
 
-  async acknowledge(event: Extract<CommandAckEvent, { target: 'DEVICE' }>) {
+  async acknowledge(event: Extract<CommandAckEvent, { target: 'DEVICE' }>, businessTime?: (wallTime: Date) => Date) {
     const job = await this.store.get<Job>('WorkItems', this.commandKey(event.commandId));
     if (job?.status !== 'PENDING' || job.roomId !== this.roomId || job.deviceId !== event.deviceId
       || job.generation !== event.generation || job.attempt < event.attempt
@@ -249,7 +276,7 @@ export class CommandWorker {
     const state = await this.store.get<State>('DeviceStates', this.deviceKey(event.deviceId));
     if (!state || state.commandId !== job.commandId || state.generation !== job.generation) return false;
     if (event.status === 'FAILED') {
-      return job.phase === 'WAIT' && event.attempt === job.attempt && this.finish(job, state, 'ERROR');
+      return job.phase === 'WAIT' && event.attempt === job.attempt && this.finish(job, state, 'ERROR', undefined, businessTime);
     }
     if (event.reported !== job.requestedState) return false;
     const shadow = await this.transport.read();
@@ -261,6 +288,6 @@ export class CommandWorker {
       || !Number.isFinite(Date.parse(reported.observedAt))
       || Date.parse(reported.observedAt) < Date.parse(job.issuedAt)
       || Date.parse(reported.observedAt) > this.clock().getTime()) return false;
-    return this.finish(job, state, 'ACKNOWLEDGED', reported);
+    return this.finish(job, state, 'ACKNOWLEDGED', reported, businessTime);
   }
 }

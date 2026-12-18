@@ -9,7 +9,10 @@ import { CoreError } from './core-store.js';
 
 type Schemas = components['schemas'];
 type HeaderMap = Record<string, string | undefined>;
-type Query = { scope?: string; limit?: number; cursor?: string; roomId?: string; expectedRevision?: number };
+type Query = {
+  scope?: string; limit?: number; cursor?: string; roomId?: string; expectedRevision?: number;
+  from?: string; to?: string;
+};
 type Event = {
   httpMethod: string;
   path: string;
@@ -22,7 +25,7 @@ type Event = {
   isBase64Encoded?: boolean;
 };
 type Result = { statusCode: number; headers: Record<string, string>; body: string };
-type Reply = { data?: unknown; headers?: Record<string, string> };
+type Reply = { data?: unknown; rawBody?: string; headers?: Record<string, string> };
 type AuthOperation = 'login' | 'getSession' | 'logout';
 type Identity = {
   authorize(headers: HeaderMap, method: string): Promise<string>;
@@ -99,6 +102,7 @@ async function handleOperation(
   const { roomId, deviceId, scheduleId } = path;
   switch (operation) {
     case 'listClassrooms': return service.listClassrooms(query);
+    case 'getDashboard': return service.getDashboard(query, correlationId);
     case 'getClassroom': return service.getClassroom(roomId, query.scope);
     case 'getRoomStatus': return service.getRoomStatus(roomId, query.scope);
     case 'getSettings': return service.getSettings();
@@ -131,20 +135,25 @@ async function handleOperation(
     case 'createSchedule': return service.createSchedule(roomId, body as Schemas['ScheduleWrite'], actor, token);
     case 'updateSchedule': return service.updateSchedule(roomId, scheduleId, body as Schemas['ScheduleUpdate']);
     case 'cancelSchedule': await service.cancelSchedule(roomId, scheduleId, query.expectedRevision!); return;
+    case 'createEnergyReport':
+      return service.createEnergyReport(body as Schemas['ReportQuery'], actor, token, correlationId);
+    case 'getEnergyReportJob': return service.getEnergyReportJob(path.jobId, query.scope);
+    case 'getEnergyResult': return service.getEnergyResult(path.jobId, query, correlationId);
     default: throw new Error('Unexpected operation');
   }
 }
 
-function response(statusCode: number, correlationId: string, { data, headers }: Reply = {}): Result {
+function response(statusCode: number, correlationId: string, { data, rawBody, headers }: Reply = {}): Result {
+  const hasRaw = rawBody !== undefined;
   return {
     statusCode,
     headers: {
       'Cache-Control': 'no-store',
       'X-Correlation-Id': correlationId,
-      ...(data === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }),
+      ...(hasRaw ? {} : data === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }),
       ...headers,
     },
-    body: data === undefined ? '' : JSON.stringify(data),
+    body: hasRaw ? rawBody : data === undefined ? '' : JSON.stringify(data),
   };
 }
 
@@ -184,12 +193,27 @@ export function createCoreApi(
         if (location === 'query') query[name] = value!;
       }
       const body = parseBody(event, headers, matched.validateBody);
-      const reply: Reply = isAuthOperation(matched.operationId)
-        ? await identity.handle(matched.operationId, headers, correlationId, body)
-        : { data: await handleOperation(service, matched.operationId, actor!, headers['idempotency-key']!, path, query, body, correlationId) };
+      let reply: Reply;
+      if (isAuthOperation(matched.operationId)) {
+        reply = await identity.handle(matched.operationId, headers, correlationId, body);
+      } else if (matched.operationId === 'downloadEnergyCsv') {
+        const { csv, filename } = await service.downloadEnergyCsv(path.jobId, query.scope as string | undefined);
+        reply = {
+          rawBody: csv,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+          },
+        };
+      } else {
+        reply = { data: await handleOperation(service, matched.operationId, actor!, headers['idempotency-key']!, path, query, body, correlationId) };
+      }
       const status = Number(Object.keys(matched.output).find((value) => value.startsWith('2')));
       const output = matched.output[status];
       if (output && !output(reply.data)) throw new Error('Response violates contract');
+      if (matched.operationId === 'createEnergyReport' && status === 202) {
+        reply.headers = { ...reply.headers, Location: `/api/v1/energy/reports/${(reply.data as Schemas['ReportJob']).jobId}` };
+      }
       const override = matched.operationId.endsWith('Override');
       if (override && status === 202) {
         reply.headers = { ...reply.headers, Location: `/api/v1/control/commands/${(reply.data as Schemas['Command']).commandId}` };

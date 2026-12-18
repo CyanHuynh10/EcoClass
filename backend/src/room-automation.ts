@@ -168,7 +168,8 @@ export function createRoomAutomation(
         : await service.listDevices(roomId, { scope, limit: 100, cursor });
       for (const device of result.items) {
         if (!device.active) {
-          await worker.retire(device.deviceId);
+          await worker.retire(device.deviceId, run?.startedAt
+            ? (wallTime: Date) => new Date(projectDemo(run, wallTime).simulatedAt!) : undefined);
           results.set(device.deviceId, { target: { deviceId: device.deviceId, status: 'SUPERSEDED' } });
           continue;
         }

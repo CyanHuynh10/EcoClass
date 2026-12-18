@@ -1,0 +1,371 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: EcoClass Phase 06 Energy Analytics (Glue Catalog, Athena WorkGroup, SQS report queue, and Energy Worker Lambda).
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedPattern: '^[a-z0-9-]+$'
+  GlueDatabaseName:
+    Type: String
+    AllowedPattern: '^ecoclass_[a-z0-9_]+$'
+  WorkGroupName:
+    Type: String
+    AllowedPattern: '^ecoclass-[a-z0-9-]+$'
+  EnergyBucketName:
+    Type: String
+    AllowedPattern: '^ecoclass-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+  CodeBucket:
+    Type: String
+    AllowedPattern: '^ecoclass-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+  CodeKey:
+    Type: String
+    MinLength: 1
+  LabRolePath:
+    Type: String
+    Default: LabRole
+    AllowedPattern: '^([A-Za-z0-9+=,.@_-]+/)*LabRole$'
+  BytesScannedCutoffPerQuery:
+    Type: Number
+    Default: 10485760
+    MinValue: 10485760
+  EnableScheduledMaterialization:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  ClassroomsTableName:
+    Type: String
+  DevicesTableName:
+    Type: String
+  SchedulesTableName:
+    Type: String
+  WorkItemsTableName:
+    Type: String
+  RoomStatesTableName:
+    Type: String
+  DeviceStatesTableName:
+    Type: String
+  ActivityLogsTableName:
+    Type: String
+  SystemConfigTableName:
+    Type: String
+
+Conditions:
+  ScheduleEnabled: !Equals [!Ref EnableScheduledMaterialization, 'true']
+
+Resources:
+  EnergyGlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref GlueDatabaseName
+        Description: EcoClass Phase 06 Energy Management Parquet catalog.
+
+  ReportedTransitionsTable:
+    Type: AWS::Glue::Table
+    DependsOn: EnergyGlueDatabase
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref GlueDatabaseName
+      TableInput:
+        Name: reported_transitions
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          parquet.compression: SNAPPY
+        PartitionKeys:
+          - Name: env
+            Type: string
+          - Name: scope
+            Type: string
+          - Name: utc_date
+            Type: string
+        StorageDescriptor:
+          Location: !Sub 's3://${EnergyBucketName}/energy/reported_transitions/'
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          Compressed: true
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+            Parameters:
+              serialization.format: '1'
+          Columns:
+            - Name: event_id
+              Type: string
+            - Name: room_id
+              Type: string
+            - Name: device_id
+              Type: string
+            - Name: observed_at
+              Type: string
+            - Name: ingested_at
+              Type: string
+            - Name: reported_state
+              Type: string
+            - Name: quality
+              Type: string
+            - Name: generation
+              Type: bigint
+            - Name: source_revision
+              Type: string
+
+  DevicePowerRevisionsTable:
+    Type: AWS::Glue::Table
+    DependsOn: EnergyGlueDatabase
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref GlueDatabaseName
+      TableInput:
+        Name: device_power_revisions
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          parquet.compression: SNAPPY
+        PartitionKeys:
+          - Name: env
+            Type: string
+          - Name: scope
+            Type: string
+          - Name: utc_date
+            Type: string
+        StorageDescriptor:
+          Location: !Sub 's3://${EnergyBucketName}/energy/device_power_revisions/'
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          Compressed: true
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+            Parameters:
+              serialization.format: '1'
+          Columns:
+            - Name: room_id
+              Type: string
+            - Name: device_id
+              Type: string
+            - Name: power_revision
+              Type: int
+            - Name: effective_from
+              Type: string
+            - Name: effective_to
+              Type: string
+            - Name: rated_power_w
+              Type: double
+            - Name: source_revision
+              Type: string
+
+  ScheduleOccurrencesTable:
+    Type: AWS::Glue::Table
+    DependsOn: EnergyGlueDatabase
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref GlueDatabaseName
+      TableInput:
+        Name: schedule_occurrences
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          parquet.compression: SNAPPY
+        PartitionKeys:
+          - Name: env
+            Type: string
+          - Name: scope
+            Type: string
+          - Name: utc_date
+            Type: string
+        StorageDescriptor:
+          Location: !Sub 's3://${EnergyBucketName}/energy/schedule_occurrences/'
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          Compressed: true
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+            Parameters:
+              serialization.format: '1'
+          Columns:
+            - Name: occurrence_id
+              Type: string
+            - Name: room_id
+              Type: string
+            - Name: schedule_revision
+              Type: int
+            - Name: starts_at
+              Type: string
+            - Name: ends_at
+              Type: string
+            - Name: baseline_device_set_version
+              Type: string
+            - Name: source_revision
+              Type: string
+
+  ComparisonSegmentsTable:
+    Type: AWS::Glue::Table
+    DependsOn: EnergyGlueDatabase
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref GlueDatabaseName
+      TableInput:
+        Name: comparison_segments
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          parquet.compression: SNAPPY
+        PartitionKeys:
+          - Name: env
+            Type: string
+          - Name: scope
+            Type: string
+          - Name: utc_date
+            Type: string
+        StorageDescriptor:
+          Location: !Sub 's3://${EnergyBucketName}/energy/comparison_segments/'
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          Compressed: true
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+            Parameters:
+              serialization.format: '1'
+          Columns:
+            - Name: segment_id
+              Type: string
+            - Name: room_id
+              Type: string
+            - Name: device_id
+              Type: string
+            - Name: start_at
+              Type: string
+            - Name: end_at
+              Type: string
+            - Name: rated_power_w
+              Type: double
+            - Name: baseline_on
+              Type: boolean
+            - Name: reported_state
+              Type: string
+            - Name: quality
+              Type: string
+            - Name: source_revision
+              Type: string
+
+  EnergyAthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Ref WorkGroupName
+      Description: EcoClass Phase 06 bounded Athena WorkGroup with encrypted private results.
+      State: ENABLED
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: false
+        BytesScannedCutoffPerQuery: !Ref BytesScannedCutoffPerQuery
+        EngineVersion:
+          SelectedEngineVersion: Athena engine version 3
+        ResultConfiguration:
+          OutputLocation: !Sub 's3://${EnergyBucketName}/athena-results/env=${Environment}/'
+          EncryptionConfiguration:
+            EncryptionOption: SSE_S3
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  EnergyReportQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-reports'
+      VisibilityTimeout: 120
+      SqsManagedSseEnabled: true
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  EnergyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-worker'
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+
+  EnergyWorkerFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - EnergyLogGroup
+      - ComparisonSegmentsTable
+      - EnergyAthenaWorkGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-worker'
+      Description: EcoClass Energy Processor and async Athena report worker.
+      Handler: index.handler
+      Runtime: nodejs24.x
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+      Timeout: 90
+      MemorySize: 512
+      Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${LabRolePath}'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+      Environment:
+        Variables:
+          CORE_ENV: !Ref Environment
+          ENERGY_BUCKET: !Ref EnergyBucketName
+          ENERGY_GLUE_DATABASE: !Ref GlueDatabaseName
+          ENERGY_ATHENA_WORKGROUP: !Ref WorkGroupName
+          ENERGY_REPORT_QUEUE_URL: !Ref EnergyReportQueue
+          ENERGY_ATHENA_SCAN_CUTOFF_BYTES: !Ref BytesScannedCutoffPerQuery
+          CLASSROOMS_TABLE: !Ref ClassroomsTableName
+          DEVICES_TABLE: !Ref DevicesTableName
+          SCHEDULES_TABLE: !Ref SchedulesTableName
+          WORK_ITEMS_TABLE: !Ref WorkItemsTableName
+          ROOM_STATES_TABLE: !Ref RoomStatesTableName
+          DEVICE_STATES_TABLE: !Ref DeviceStatesTableName
+          ACTIVITY_LOGS_TABLE: !Ref ActivityLogsTableName
+          SYSTEM_CONFIG_TABLE: !Ref SystemConfigTableName
+
+  EnergyReportEventSource:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 1
+      EventSourceArn: !GetAtt EnergyReportQueue.Arn
+      FunctionName: !Ref EnergyWorkerFunction
+
+  EnergyScheduleRule:
+    Type: AWS::Events::Rule
+    Condition: ScheduleEnabled
+    Properties:
+      Name: !Sub '${AWS::StackName}-materialize'
+      ScheduleExpression: rate(5 minutes)
+      Targets:
+        - Arn: !GetAtt EnergyWorkerFunction.Arn
+          Id: MaterializeAndRecover
+
+  AllowEnergySchedule:
+    Type: AWS::Lambda::Permission
+    Condition: ScheduleEnabled
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnergyWorkerFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt EnergyScheduleRule.Arn
+
+Outputs:
+  GlueDatabaseName:
+    Value: !Ref GlueDatabaseName
+  AthenaWorkGroupName:
+    Value: !Ref EnergyAthenaWorkGroup
+  EnergyReportQueueUrl:
+    Value: !Ref EnergyReportQueue
+  EnergyWorkerFunctionName:
+    Value: !Ref EnergyWorkerFunction
+  EnergyLogGroupName:
+    Value: !Ref EnergyLogGroup

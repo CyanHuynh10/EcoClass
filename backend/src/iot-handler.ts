@@ -3,6 +3,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { CoreService } from './core-service.js';
 import { CoreStore } from './core-store.js';
+import { projectDemo } from './demo-run.js';
 import { createSensorIngress, decodeAck } from './iot-ingress.js';
 import { createRoomAutomation, validWorkMessage } from './room-automation.js';
 
@@ -42,13 +43,16 @@ export async function handler(event: unknown) {
     const input = event as Record<string, unknown>;
     const demo = registration.scope.startsWith('DEMO:') ? await automation.findDemo() : undefined;
     if (registration.scope.startsWith('DEMO:') && (!demo || ['STOPPED', 'FAILED'].includes(demo.view.state))) return;
+    const businessTime = demo?.startedAt
+      ? (wallTime: Date) => new Date(projectDemo(demo, wallTime).simulatedAt!)
+      : undefined;
     if (Array.isArray(input.Records)) {
       if (demo && demo.view.state !== 'RUNNING') return;
       for (const record of input.Records) {
         if (record?.eventSource !== 'aws:sqs' || typeof record.body !== 'string') throw new Error('Unexpected job event');
         const work: unknown = JSON.parse(record.body);
         if (!validWorkMessage(work)) throw new Error('Invalid job payload');
-        await automation.worker.process(work);
+        await automation.worker.process(work, businessTime);
       }
       return;
     }
@@ -69,7 +73,7 @@ export async function handler(event: unknown) {
     if (ack) {
       const acknowledged = ack.target === 'SIMULATION'
         ? await automation.acceptDemoAck(ack)
-        : (!demo || demo.view.state === 'RUNNING') && await automation.worker.acknowledge(ack);
+        : (!demo || demo.view.state === 'RUNNING') && await automation.worker.acknowledge(ack, businessTime);
       console.log(JSON.stringify({ event: 'iot_command_ack', acknowledged, correlationId: ack.correlationId,
         commandId: ack.commandId, generation: ack.generation, target: ack.target,
         ...(ack.target === 'DEVICE' ? { attempt: ack.attempt } : {}),

@@ -3,15 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "@aws-sdk/client-athena": "3.1190.0",
     "@aws-sdk/client-dynamodb": "3.1190.0",
     "@aws-sdk/client-eventbridge": "3.1190.0",
+    "@aws-sdk/client-glue": "3.1190.0",
     "@aws-sdk/client-iot-data-plane": "3.1190.0",
     "@aws-sdk/client-s3": "3.1190.0",
     "@aws-sdk/client-sqs": "3.1190.0",
     "@aws-sdk/lib-dynamodb": "3.1190.0",
     "ajv": "8.20.0",
     "ajv-draft-04": "1.0.0",
-    "ajv-formats": "3.0.1"
+    "ajv-formats": "3.0.1",
+    "hyparquet-writer": "0.18.10"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",
@@ -24,10 +27,12 @@
   "scripts": {
     "package:iot-ingress": "tsc -p tsconfig.json && esbuild src/iot-handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/lambda/iot-ingress/index.js",
     "test:iot-ingress": "esbuild src/iot-ingress.ts src/automation-policy.ts src/command-worker.ts src/manual-control.ts src/activity-service.ts src/core-store.ts src/schedule-overlap.ts --platform=node --target=node24 --format=cjs --outdir=dist && node --test test/iot-ingress.test.cjs",
-    "build:core": "tsc -p tsconfig.json && node scripts/build-core-contract.mjs && esbuild src/core-*.ts src/activity-service.ts src/manual-control.ts src/demo-run.ts src/schedule-overlap.ts src/automation-policy.ts src/seed-core.ts src/provision-core-admin.ts --platform=node --target=node24 --format=cjs --outdir=dist",
+    "build:core": "tsc -p tsconfig.json && node scripts/build-core-contract.mjs && esbuild src/core-*.ts src/energy-*.ts src/activity-service.ts src/manual-control.ts src/demo-run.ts src/schedule-overlap.ts src/automation-policy.ts src/seed-core.ts src/provision-core-admin.ts --platform=node --target=node24 --format=cjs --outdir=dist",
     "package:core": "npm run build:core && esbuild src/core-handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/lambda/core/index.js && node -e \"require('node:fs').copyFileSync('dist/core-contract.json', 'dist/lambda/core/core-contract.json')\"",
+    "package:energy": "npm run build:core && esbuild src/energy-handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/lambda/energy/index.js",
     "test:core-auth": "npm run build:core && node --test test/core-auth.test.cjs",
     "test:core": "npm run build:core && node --test test/core-backend.test.cjs",
+    "test:energy": "npm run build:core && node --test test/energy.test.cjs",
     "build:foundation": "tsc -p tsconfig.json && esbuild src/foundation-health.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/foundation-health.js",
     "test:foundation": "npm run build:foundation && node --test test/foundation-health.test.cjs"
   }
