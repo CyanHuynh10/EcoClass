@@ -864,12 +864,20 @@ export interface components {
         };
         SimulationStart: {
             scenarioId: components["schemas"]["Id"];
+            /**
+             * @description Hệ số đồng hồ nghiệp vụ của demo.
+             * @default 1
+             * @enum {integer}
+             */
+            speed: 1 | 10;
             roomIds: components["schemas"]["Id"][];
         };
         SimulationRun: {
             runId: components["schemas"]["Id"];
             scope: components["schemas"]["DataScope"];
             scenarioId: components["schemas"]["Id"];
+            /** @enum {integer} */
+            speed: 1 | 10;
             /** @enum {string} */
             state: "PENDING" | "RUNNING" | "STOPPING" | "STOPPED" | "FAILED";
             /**

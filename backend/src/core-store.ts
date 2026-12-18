@@ -4,8 +4,10 @@ import {
   type DynamoDBDocumentClient, type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 
-export type Table = 'Classrooms' | 'Devices' | 'Schedules' | 'WorkItems';
+type CoreTable = 'Classrooms' | 'Devices' | 'Schedules' | 'WorkItems';
+export type Table = CoreTable | 'RoomStates' | 'DeviceStates' | 'ActivityLogs' | 'SystemConfig';
 export type Key = { PK: string; SK?: string };
+export type ActivityKey = Required<Key> & { GSI1PK?: string };
 export type Write = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 type Item = Record<string, unknown>;
 
@@ -31,19 +33,25 @@ export function revisionConflict() {
 export class CoreStore {
   constructor(
     private readonly client: DynamoDBDocumentClient,
-    private readonly tables: Record<Table, string>,
+    private readonly tables: Record<CoreTable, string> & Partial<Record<Table, string>>,
   ) {}
+
+  private table(table: Table) {
+    const name = this.tables[table];
+    if (!name) throw new Error(`Missing table configuration: ${table}`);
+    return name;
+  }
 
   async get<T>(table: Table, key: Key): Promise<T | undefined> {
     const { Item } = await this.client.send(new GetCommand({
-      TableName: this.tables[table], Key: key, ConsistentRead: true,
+      TableName: this.table(table), Key: key, ConsistentRead: true,
     }));
     return Item as T | undefined;
   }
 
   async page<T>(table: Table, pk: string, prefix: string, limit: number, after?: string) {
     const page = await this.client.send(new QueryCommand({
-      TableName: this.tables[table],
+      TableName: this.table(table),
       ConsistentRead: true,
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
       FilterExpression: '#current = :current',
@@ -58,20 +66,52 @@ export class CoreStore {
     };
   }
 
+  async due<T>(partition: string, at: string): Promise<T[]> {
+    const page = await this.client.send(new QueryCommand({
+      TableName: this.table('WorkItems'), IndexName: 'DueIndex',
+      KeyConditionExpression: 'GSI1PK = :pk AND GSI1SK <= :at',
+      ExpressionAttributeValues: { ':pk': partition, ':at': `AT#${at}#WORK#\uffff` },
+      Limit: 100,
+    }));
+    return (page.Items ?? []) as T[];
+  }
+
+  async activity<T>(partition: string, from: string, to: string, byRoom: boolean, limit: number, after?: ActivityKey) {
+    const page = await this.client.send(new QueryCommand({
+      TableName: this.table('ActivityLogs'),
+      IndexName: byRoom ? 'RoomDayIndex' : undefined,
+      KeyConditionExpression: '#pk = :pk AND SK BETWEEN :from AND :to',
+      ExpressionAttributeNames: { '#pk': byRoom ? 'GSI1PK' : 'PK' },
+      ExpressionAttributeValues: { ':pk': partition, ':from': `TS#${from}`, ':to': `TS#${to}` },
+      ExclusiveStartKey: after, Limit: limit, ScanIndexForward: false,
+    }));
+    return { items: (page.Items ?? []) as T[], after: page.LastEvaluatedKey as ActivityKey | undefined };
+  }
+
   newItem(table: Table, item: Key & Item): Write {
     return { Put: {
-      TableName: this.tables[table], Item: item, ConditionExpression: 'attribute_not_exists(PK)',
+      TableName: this.table(table), Item: item, ConditionExpression: 'attribute_not_exists(PK)',
     } };
   }
 
   replace(table: Table, item: Key & Item, field: string, value: number | undefined): Write {
     if (value === undefined) return this.newItem(table, item);
     return { Put: {
-      TableName: this.tables[table], Item: item,
+      TableName: this.table(table), Item: item,
       ConditionExpression: '#revision = :expected',
       ExpressionAttributeNames: { '#revision': field },
       ExpressionAttributeValues: { ':expected': value },
     } };
+  }
+
+  checkRevision(table: Table, key: Key, field: string, value: number | undefined): Write {
+    return { ConditionCheck: value === undefined
+      ? { TableName: this.table(table), Key: key, ConditionExpression: 'attribute_not_exists(PK)' }
+      : {
+        TableName: this.table(table), Key: key, ConditionExpression: '#revision = :expected',
+        ExpressionAttributeNames: { '#revision': field }, ExpressionAttributeValues: { ':expected': value },
+      },
+    };
   }
 
   checkActiveRoom(key: Key): Write {

@@ -1,6 +1,6 @@
 # MQTT và Device Shadow Contract
 
-Simulator chạy độc lập và dùng MQTT/TLS trong AWS Mode. Mỗi phòng có một Thing và một classic Shadow. Namespace ứng dụng là `ecoclass/v1/{env}/{scopeKey}/rooms/{roomId}/<channel>`. `scopeKey` là `operating` hoặc `demo/{runId}`; payload mang `scope` đúng REST Contract. `env`, `roomId`, `runId` là từng segment, không chứa wildcard. Thing thuộc env/phòng đã provision, danh tính simulator được giới hạn theo topic/Thing được giao. Phòng của demo là bản mô phỏng có định danh riêng, không ghi vào Shadow của phòng vận hành. Mock Mode có thể dùng cùng định dạng qua adapter local.
+Simulator chạy độc lập và dùng MQTT/TLS trong AWS Mode. Mỗi phòng có một Thing và một classic Shadow. Namespace ứng dụng là `ecoclass/v1/{env}/{scopeKey}/rooms/{roomId}/<channel>`. `scopeKey` là `operating` hoặc một segment `demo-{runId}`; payload giữ `scope` đúng REST Contract. `env`, `roomId`, `runId` không chứa wildcard. Thing thuộc env/phòng đã provision, danh tính simulator được giới hạn theo topic/Thing được giao. Phòng của demo là bản mô phỏng có định danh riêng với Shadow tương ứng. Mock Mode dùng cùng định dạng qua adapter local.
 
 ## Kênh ứng dụng
 
@@ -34,7 +34,7 @@ Desired và reported lưu map `devices` theo deviceId. Desired entry có `state`
 
 ## Ví dụ payload giả lập
 
-Presence cho topic `ecoclass/v1/lab/demo/run-demo/rooms/demo-a/presence`.
+Presence cho topic `ecoclass/v1/lab/demo-run-demo/rooms/demo-a/presence`.
 
 ```json
 {

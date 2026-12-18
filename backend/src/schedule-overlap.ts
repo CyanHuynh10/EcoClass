@@ -108,3 +108,23 @@ export function schedulesOverlap(left: Schedule, right: Schedule): boolean {
   return Date.parse(left.startsAt) < Date.parse(right.endsAt)
     && Date.parse(right.startsAt) < Date.parse(left.endsAt);
 }
+
+export function activeScheduleStart(schedule: Schedule, at: Date): number | undefined {
+  if (!schedule.enabled) return undefined;
+  if (schedule.kind === 'ONE_TIME') {
+    const start = Date.parse(schedule.startsAt);
+    return start <= at.getTime() && at.getTime() < Date.parse(schedule.endsAt) ? start : undefined;
+  }
+  const local = localTimestamp(at.toISOString());
+  const today = Math.floor(local / day);
+  const window = weeklyWindow(schedule);
+  const occurrence = [today, today - 1].find((startDay) =>
+    window.firstDay <= startDay && startDay <= window.lastDay
+    && schedule.weekdays.some((weekday) => containsWeekday(startDay, startDay, weekdays.indexOf(weekday)))
+    && startDay * day + window.start <= local && local < startDay * day + window.end);
+  return occurrence === undefined ? undefined : at.getTime() + occurrence * day + window.start - local;
+}
+
+export function isScheduleActiveAt(schedule: Schedule, at: Date): boolean {
+  return activeScheduleStart(schedule, at) !== undefined;
+}

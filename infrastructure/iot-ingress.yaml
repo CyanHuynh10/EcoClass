@@ -1,0 +1,332 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: EcoClass MQTT telemetry and optional automation for a registered room.
+Parameters:
+  Environment:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9_-]+$'
+  Scope:
+    Type: String
+    AllowedPattern: '^(OPERATING|DEMO:[A-Za-z0-9_-]+)$'
+  RoomId:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9_-]+$'
+  TopicPrefix:
+    Type: String
+    AllowedPattern: '^ecoclass/v1/[A-Za-z0-9_-]+/(operating|demo-[A-Za-z0-9_-]+)/rooms/[A-Za-z0-9_-]+$'
+  ThingName:
+    Type: String
+    AllowedPattern: '^ecoclass-[A-Za-z0-9_-]+$'
+  CertificateId:
+    Type: String
+    AllowedPattern: '^[a-fA-F0-9]{64}$'
+  StreamEpoch:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9_-]+$'
+  RuleNamePrefix:
+    Type: String
+    AllowedPattern: '^ecoclass_[A-Za-z0-9_]+$'
+  ClassroomsTableName:
+    Type: String
+  DevicesTableName:
+    Type: String
+  SchedulesTableName:
+    Type: String
+  WorkItemsTableName:
+    Type: String
+  RoomStatesTableName:
+    Type: String
+  ActivityLogsTableName:
+    Type: String
+  CodeBucket:
+    Type: String
+  CodeKey:
+    Type: String
+  AutomationEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  DataEndpoint:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^https://[a-z0-9-]+-ats\.iot\.us-east-1\.amazonaws\.com$'
+  DeviceStatesTableName:
+    Type: String
+    Default: ''
+  SystemConfigTableName:
+    Type: String
+    Default: ''
+Conditions:
+  Control: !Equals [!Ref AutomationEnabled, 'true']
+  DemoScope: !Not [!Equals [!Ref Scope, OPERATING]]
+Rules:
+  AutomationConfiguration:
+    RuleCondition: !Equals [!Ref AutomationEnabled, 'true']
+    Assertions:
+      - Assert: !And
+          - !Not [!Equals [!Ref DataEndpoint, '']]
+          - !Not [!Equals [!Ref DeviceStatesTableName, '']]
+          - !Not [!Equals [!Ref SystemConfigTableName, '']]
+        AssertDescription: Automation requires an AWS IoT Data-ATS endpoint and both runtime table names.
+Resources:
+  Thing:
+    Type: AWS::IoT::Thing
+    Properties:
+      ThingName: !Ref ThingName
+      AttributePayload:
+        Attributes:
+          environment: !Ref Environment
+          scope: !Ref Scope
+          roomId: !Ref RoomId
+  ThingPrincipal:
+    Type: AWS::IoT::ThingPrincipalAttachment
+    Properties:
+      Principal: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:cert/${CertificateId}'
+      ThingName: !Ref Thing
+  RoomPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub '${ThingName}-simulator'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:client/${ThingName}'
+          - Effect: Allow
+            Action: iot:Publish
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/${TopicPrefix}/heartbeat'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/${TopicPrefix}/presence'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/${TopicPrefix}/commands/ack'
+          - !If
+            - DemoScope
+            - Effect: Allow
+              Action: iot:Subscribe
+              Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/${TopicPrefix}/simulation/commands'
+            - !Ref 'AWS::NoValue'
+          - !If
+            - DemoScope
+            - Effect: Allow
+              Action: iot:Receive
+              Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/${TopicPrefix}/simulation/commands'
+            - !Ref 'AWS::NoValue'
+  ShadowPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub '${ThingName}-shadow'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Publish
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/get'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/update'
+          - Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${ThingName}/shadow/get/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${ThingName}/shadow/get/rejected'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${ThingName}/shadow/update/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${ThingName}/shadow/update/rejected'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${ThingName}/shadow/update/delta'
+          - Effect: Allow
+            Action: iot:Receive
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/get/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/get/rejected'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/update/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/update/rejected'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${ThingName}/shadow/update/delta'
+  PolicyPrincipal:
+    Type: AWS::IoT::PolicyPrincipalAttachment
+    Properties:
+      PolicyName: !Ref RoomPolicy
+      Principal: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:cert/${CertificateId}'
+  ShadowPolicyPrincipal:
+    Type: AWS::IoT::PolicyPrincipalAttachment
+    Properties:
+      PolicyName: !Ref ShadowPolicy
+      Principal: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:cert/${CertificateId}'
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-sensor'
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+  SensorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-sensor'
+      Handler: index.handler
+      Runtime: nodejs24.x
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+      Timeout: 10
+      MemorySize: 256
+      Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/LabRole'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+      Environment:
+        Variables:
+          CORE_ENV: !Ref Environment
+          IOT_SCOPE: !Ref Scope
+          IOT_ROOM_ID: !Ref RoomId
+          IOT_THING_NAME: !Ref ThingName
+          IOT_CERTIFICATE_ID: !Ref CertificateId
+          IOT_STREAM_EPOCH: !Ref StreamEpoch
+          CLASSROOMS_TABLE: !Ref ClassroomsTableName
+          DEVICES_TABLE: !Ref DevicesTableName
+          SCHEDULES_TABLE: !Ref SchedulesTableName
+          WORK_ITEMS_TABLE: !Ref WorkItemsTableName
+          ROOM_STATES_TABLE: !Ref RoomStatesTableName
+          ACTIVITY_LOGS_TABLE: !Ref ActivityLogsTableName
+          COMMAND_QUEUE_URL: !If [Control, !Ref CommandQueue, !Ref 'AWS::NoValue']
+          IOT_DATA_ENDPOINT: !If [Control, !Ref DataEndpoint, !Ref 'AWS::NoValue']
+          DEVICE_STATES_TABLE: !If [Control, !Ref DeviceStatesTableName, !Ref 'AWS::NoValue']
+          SYSTEM_CONFIG_TABLE: !If [Control, !Ref SystemConfigTableName, !Ref 'AWS::NoValue']
+  AllowHeartbeat:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SensorFunction
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:rule/${RuleNamePrefix}_heartbeat'
+  AllowPresence:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SensorFunction
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:rule/${RuleNamePrefix}_presence'
+  HeartbeatRule:
+    Type: AWS::IoT::TopicRule
+    DependsOn: AllowHeartbeat
+    Properties:
+      RuleName: !Sub '${RuleNamePrefix}_heartbeat'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        RuleDisabled: false
+        Sql: !Sub "SELECT encode(*, 'base64') AS payload, clientid() AS clientId, principal() AS principal, topic() AS topic FROM '${TopicPrefix}/heartbeat'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt SensorFunction.Arn
+  PresenceRule:
+    Type: AWS::IoT::TopicRule
+    DependsOn: AllowPresence
+    Properties:
+      RuleName: !Sub '${RuleNamePrefix}_presence'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        RuleDisabled: false
+        Sql: !Sub "SELECT encode(*, 'base64') AS payload, clientid() AS clientId, principal() AS principal, topic() AS topic FROM '${TopicPrefix}/presence'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt SensorFunction.Arn
+  CommandQueue:
+    Type: AWS::SQS::Queue
+    Condition: Control
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-commands'
+      VisibilityTimeout: 60
+      SqsManagedSseEnabled: true
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+  CommandWorker:
+    Type: AWS::Lambda::EventSourceMapping
+    Condition: Control
+    Properties:
+      BatchSize: 1
+      EventSourceArn: !GetAtt CommandQueue.Arn
+      FunctionName: !Ref SensorFunction
+  EvaluateRule:
+    Type: AWS::Events::Rule
+    Condition: Control
+    Properties:
+      Name: !Sub '${AWS::StackName}-evaluate'
+      ScheduleExpression: rate(1 minute)
+      Targets:
+        - Arn: !GetAtt SensorFunction.Arn
+          Id: EvaluateRoom
+  AllowEvaluation:
+    Type: AWS::Lambda::Permission
+    Condition: Control
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SensorFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt EvaluateRule.Arn
+  ScheduleChangeRule:
+    Type: AWS::Events::Rule
+    Condition: Control
+    Properties:
+      Name: !Sub '${AWS::StackName}-schedule-change'
+      EventPattern:
+        source: [ecoclass.core]
+        detail-type: [RoomScheduleChanged]
+        detail:
+          env: [!Ref Environment]
+          scope: [!Ref Scope]
+          roomId: [!Ref RoomId]
+      Targets:
+        - Arn: !GetAtt SensorFunction.Arn
+          Id: EvaluateChangedRoom
+  AllowScheduleChange:
+    Type: AWS::Lambda::Permission
+    Condition: Control
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SensorFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ScheduleChangeRule.Arn
+  AllowDeviceAck:
+    Type: AWS::Lambda::Permission
+    Condition: Control
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SensorFunction
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:rule/${RuleNamePrefix}_device_ack'
+  DeviceAckRule:
+    Type: AWS::IoT::TopicRule
+    Condition: Control
+    DependsOn: AllowDeviceAck
+    Properties:
+      RuleName: !Sub '${RuleNamePrefix}_device_ack'
+      Tags:
+        - Key: Project
+          Value: EcoClass
+        - Key: Owner
+          Value: HuynhTruong-24110064
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        RuleDisabled: false
+        Sql: !Sub "SELECT encode(*, 'base64') AS payload, clientid() AS clientId, principal() AS principal, topic() AS topic FROM '${TopicPrefix}/commands/ack'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt SensorFunction.Arn

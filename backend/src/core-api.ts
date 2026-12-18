@@ -92,14 +92,32 @@ function requestHeaders(event: Event): HeaderMap {
   return headers;
 }
 
-async function handleCrud(
+async function handleOperation(
   service: CoreService, operation: string, actor: string, token: string,
-  path: Record<string, string>, query: Query, body: unknown,
+  path: Record<string, string>, query: Query, body: unknown, correlationId: string,
 ): Promise<unknown> {
   const { roomId, deviceId, scheduleId } = path;
   switch (operation) {
     case 'listClassrooms': return service.listClassrooms(query);
     case 'getClassroom': return service.getClassroom(roomId, query.scope);
+    case 'getRoomStatus': return service.getRoomStatus(roomId, query.scope);
+    case 'getSettings': return service.getSettings();
+    case 'updateSettings': return service.updateSettings(body as Schemas['SettingsUpdate']);
+    case 'listActivity': return service.listActivity(query, false);
+    case 'listAlerts': return service.listActivity(query, true);
+    case 'listScenarios': return service.listScenarios(query);
+    case 'startSimulation': return service.startDemo(body as Schemas['SimulationStart'], actor, token, correlationId);
+    case 'getSimulationRun': return service.getDemo(path.runId);
+    case 'stopSimulationRun': return service.updateDemo(path.runId, undefined, actor, token, correlationId);
+    case 'setSimulationPresence':
+      return service.updateDemo(path.runId, body as Schemas['SimulationPresence'], actor, token, correlationId);
+    case 'getCommand': return service.getCommand(path.commandId, query.scope);
+    case 'createRoomOverride':
+    case 'createDeviceOverride':
+    case 'cancelRoomOverride':
+    case 'cancelDeviceOverride':
+      return service.changeOverride(roomId, deviceId, body as Schemas['OverrideWrite'] | Schemas['OverrideCancel'],
+        actor, token, correlationId);
     case 'createClassroom': return service.createClassroom(body as Schemas['RoomWrite'], actor, token);
     case 'updateClassroom': return service.updateClassroom(roomId, body as Schemas['RoomUpdate']);
     case 'retireClassroom': await service.retireClassroom(roomId, query.expectedRevision!); return;
@@ -130,7 +148,11 @@ function response(statusCode: number, correlationId: string, { data, headers }: 
   };
 }
 
-export function createCoreApi(service: CoreService, identity: Identity) {
+export function createCoreApi(
+  service: CoreService,
+  identity: Identity,
+  scheduleChanged?: (roomId: string, correlationId: string, scope?: string) => Promise<void>,
+) {
   const definitions = JSON.parse(readFileSync(join(__dirname, 'core-contract.json'), 'utf8')) as Operation[];
   const operations = definitions.map(compileOperation);
   return async (event: Event): Promise<Result> => {
@@ -162,12 +184,38 @@ export function createCoreApi(service: CoreService, identity: Identity) {
         if (location === 'query') query[name] = value!;
       }
       const body = parseBody(event, headers, matched.validateBody);
-      const reply = isAuthOperation(matched.operationId)
+      const reply: Reply = isAuthOperation(matched.operationId)
         ? await identity.handle(matched.operationId, headers, correlationId, body)
-        : { data: await handleCrud(service, matched.operationId, actor!, headers['idempotency-key']!, path, query, body) };
+        : { data: await handleOperation(service, matched.operationId, actor!, headers['idempotency-key']!, path, query, body, correlationId) };
       const status = Number(Object.keys(matched.output).find((value) => value.startsWith('2')));
       const output = matched.output[status];
       if (output && !output(reply.data)) throw new Error('Response violates contract');
+      const override = matched.operationId.endsWith('Override');
+      if (override && status === 202) {
+        reply.headers = { ...reply.headers, Location: `/api/v1/control/commands/${(reply.data as Schemas['Command']).commandId}` };
+      }
+      if (status === 202 && ['startSimulation', 'stopSimulationRun', 'setSimulationPresence'].includes(matched.operationId)) {
+        const run = reply.data as Schemas['SimulationRun'];
+        reply.headers = { ...reply.headers, Location: `/api/v1/simulation/runs/${run.runId}` };
+        if (scheduleChanged && matched.operationId !== 'startSimulation') {
+          const rooms = matched.operationId === 'setSimulationPresence'
+            ? [(body as Schemas['SimulationPresence']).roomId] : run.rooms.map(({ roomId }) => roomId);
+          const notified = await Promise.allSettled(rooms.map((roomId) => scheduleChanged(roomId, correlationId, run.scope)));
+          if (notified.some(({ status }) => status === 'rejected')) {
+            console.warn(JSON.stringify({ event: 'demo_notification_failed', correlationId }));
+          }
+        }
+      }
+      if (scheduleChanged && (override || ['createSchedule', 'updateSchedule', 'cancelSchedule'].includes(matched.operationId))) {
+        try {
+          await scheduleChanged(path.roomId, correlationId, override ? (reply.data as Schemas['Command']).scope : undefined);
+        } catch (error) {
+          // EventBridge vẫn đánh giá theo phút nếu thông báo trực tiếp gặp lỗi.
+          console.warn(JSON.stringify({ event: 'schedule_change_notification_failed', correlationId,
+            errorType: error instanceof Error ? error.name : 'UnknownError',
+          }));
+        }
+      }
       return response(status, correlationId, reply);
     } catch (error) {
       if (error instanceof CoreError) {

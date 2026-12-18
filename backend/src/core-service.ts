@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { components } from '../../shared/src/types/openapi.js';
+import { listActivity } from './activity-service.js';
+import { automationDefaults, sensorConnection } from './automation-policy.js';
+import type { CommandWorkItem } from './command-worker.js';
+import { demoKey, demoScenarios, projectDemo, queueDemo, readDemo, type DemoRoom, type DemoRun } from './demo-run.js';
+import { activeOverride, overrideDueKey, overrideKey, projectOverride, type OverrideGroup, type OverrideSlot } from './manual-control.js';
 import { CoreError, digest, revisionConflict, type CoreStore, type Key, type Table, type Write } from './core-store.js';
 import { hasOverlappingOccurrences, hasValidScheduleWindow, schedulesOverlap } from './schedule-overlap.js';
 
@@ -17,6 +22,20 @@ type Replay<T> = { key: Key; inputHash: string; response?: T };
 
 const operating = 'OPERATING';
 const attempts = 5;
+const initialSettings: Schemas['Settings'] = {
+  absenceGraceMinutes: automationDefaults.graceSeconds / 60,
+  frontendPollingSeconds: 5,
+  defaultOverrideMinutes: automationDefaults.overrideMinutes,
+  sensorHeartbeatSeconds: 15,
+  offlineThresholdSeconds: automationDefaults.offlineSeconds,
+  ackTimeoutSeconds: automationDefaults.attemptSeconds,
+  maxRetries: automationDefaults.maxRetries,
+  adminSessionHours: 8,
+  scheduledEvaluationMinutes: 1,
+  displayTimezone: 'Asia/Ho_Chi_Minh',
+  storageTimezone: 'UTC',
+  revision: 1,
+};
 
 function missing() {
   return new CoreError(404, 'NOT_FOUND', 'Không tìm thấy tài nguyên trong phạm vi yêu cầu.');
@@ -140,16 +159,283 @@ export class CoreService {
   }
 
   async getClassroom(roomId: string, scope?: string) {
+    if (scope?.startsWith('DEMO:')) return (await this.demoRoom(scope, roomId)).classroom;
     return (await this.record<Classroom>('Classrooms', this.roomKey(roomId, scopeOf(scope)))).payload;
   }
 
+  private async demoRoom(scope: string, roomId: string) {
+    const run = await readDemo(this.store, scope.slice(5), this.environment);
+    const room = run.snapshot.find((entry) => entry.roomId === roomId);
+    if (!room) throw missing();
+    return room;
+  }
+
+  async getRoomStatus(roomId: string, requestedScope?: string): Promise<Schemas['RoomStatus']> {
+    const scope = requestedScope ?? operating;
+    const partition = this.schedulePartition(roomId, scope);
+    const sensor = await this.store.get<{ heartbeat?: { sentAt: string }; present?: boolean }>(
+      'RoomStates', { PK: `SCOPE#${scope}`, SK: `ROOM#${keyPart(roomId)}` },
+    );
+    const connection = sensorConnection(sensor?.heartbeat?.sentAt ?? null, this.clock());
+    const roomOverride = await this.store.get<OverrideSlot>('WorkItems', overrideKey(scope, roomId));
+    let manual = Boolean(activeOverride(undefined, roomOverride, this.clock()));
+    const deviceStates: Schemas['DeviceState'][] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.listDevices(roomId, { scope, cursor, limit: 100 });
+      const states = await Promise.all(page.items.filter((device) => device.active)
+        .map(async ({ deviceId }): Promise<Schemas['DeviceState']> => {
+          const deviceOverride = await this.store.get<OverrideSlot>('WorkItems', overrideKey(scope, roomId, deviceId));
+          manual ||= Boolean(activeOverride(deviceOverride, undefined, this.clock()));
+          const state = await this.store.get<Schemas['DeviceState']>(
+            'DeviceStates', { PK: partition, SK: `DEVICE#${keyPart(deviceId)}` },
+          );
+          return {
+            deviceId, desired: state?.desired ?? 'UNKNOWN', reported: state?.reported ?? 'UNKNOWN',
+            connection: state?.connection ?? 'UNKNOWN', commandStatus: state?.commandStatus ?? null,
+            observedAt: state?.observedAt ?? null, generation: state?.generation ?? 0,
+          };
+        }));
+      deviceStates.push(...states);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return {
+      roomId, scope, connection, deviceStates,
+      presence: connection === 'ONLINE' && sensor?.present !== undefined
+        ? sensor.present ? 'PRESENT' : 'ABSENT' : 'UNKNOWN',
+      controlMode: manual ? 'MANUAL_OVERRIDE' : connection === 'OFFLINE' ? 'SCHEDULE_FALLBACK' : 'AUTOMATIC',
+      warningCodes: connection === 'OFFLINE' ? ['SENSOR_OFFLINE'] : [],
+    };
+  }
+
+  private settingsKey(): Key {
+    return { PK: `ENV#${this.environment}`, SK: 'CONFIG#CURRENT' };
+  }
+
+  async getSettings(): Promise<Schemas['Settings']> {
+    const row = await this.store.get<RecordOf<Schemas['Settings']>>('SystemConfig', this.settingsKey());
+    return row?.payload ?? initialSettings;
+  }
+
+  listScenarios(filters: Filters) {
+    const filter = digest(demoScenarios.map(({ scenarioId }) => scenarioId));
+    const position = cursorOf(filter, filters.cursor);
+    const index = position.after === undefined ? 0 : demoScenarios.findIndex(({ scenarioId }) => scenarioId === position.after) + 1;
+    if (position.after !== undefined && index === 0) throw new CoreError(400, 'INVALID_CURSOR', 'Con trỏ không hợp lệ.');
+    const items = demoScenarios.slice(index, index + (filters.limit ?? 25));
+    return { items, nextCursor: index + items.length < demoScenarios.length
+      ? nextPage(filter, { after: items.at(-1)?.scenarioId }) : null };
+  }
+
+  async startDemo(input: Schemas['SimulationStart'], actor: string, token: string, correlationId: string) {
+    if (!demoScenarios.some(({ scenarioId }) => scenarioId === input.scenarioId)) throw missing();
+    const speed = input.speed ?? 1;
+    const replay = await this.replay<string>(actor, 'startDemo', token, { ...input, speed });
+    if (replay.response) return this.getDemo(replay.response);
+    const runId = randomUUID();
+    const scope = `DEMO:${runId}`;
+    const snapshot: DemoRoom[] = [];
+    for (const sourceRoomId of input.roomIds) {
+      const source = await this.getClassroom(sourceRoomId);
+      if (!source.active) throw missing();
+      const roomId = randomUUID();
+      const devices: Device[] = [];
+      const schedules: Schedule[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await this.listDevices(sourceRoomId, { cursor, limit: 100 });
+        devices.push(...page.items.filter((device) => device.active).map((device) => ({ ...device, roomId })));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      do {
+        const page = await this.listSchedules({ roomId: sourceRoomId, cursor, limit: 100 });
+        schedules.push(...page.items.map((schedule) => ({ ...schedule, roomId, scope })));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      snapshot.push({ sourceRoomId, roomId, classroom: { ...source, roomId }, devices, schedules });
+    }
+    const view: Schemas['SimulationRun'] = {
+      runId, scope, scenarioId: input.scenarioId, speed, state: 'PENDING', simulatedAt: null, correlationId,
+      rooms: snapshot.map(({ roomId, sourceRoomId }) => ({ roomId, sourceRoomId })),
+    };
+    const run = queueDemo({
+      ...demoKey(runId), env: this.environment, view, snapshot, revision: 1,
+      settings: await this.getSettings(), pending: {}, generations: {},
+    }, view.rooms.map(({ roomId }) => roomId), { action: 'START' }, correlationId);
+    if (Buffer.byteLength(JSON.stringify(run)) > 380 * 1024) {
+      throw new CoreError(422, 'SNAPSHOT_TOO_LARGE', 'Snapshot vượt kích thước lưu trữ của một lần demo.');
+    }
+    if (!(await this.store.commit([this.store.newItem('WorkItems', run), this.saveReplay(replay, runId)]))) {
+      const concurrent = await this.replay<string>(actor, 'startDemo', token, { ...input, speed });
+      if (concurrent.response) return this.getDemo(concurrent.response);
+      throw revisionConflict();
+    }
+    return view;
+  }
+
+  async getDemo(runId: string) {
+    return projectDemo(await readDemo(this.store, runId, this.environment), this.clock());
+  }
+
+  async updateDemo(runId: string, presence: Schemas['SimulationPresence'] | undefined, actor: string, token: string, correlationId: string) {
+    const operation = presence ? 'demoPresence' : 'stopDemo';
+    const replay = await this.replay<string>(actor, operation, token, { runId, presence });
+    if (replay.response) return this.getDemo(replay.response);
+    const run = await readDemo(this.store, runId, this.environment);
+    if (presence && !run.view.rooms.some(({ roomId }) => roomId === presence.roomId)) throw missing();
+    if (presence ? run.view.state !== 'RUNNING' : !['RUNNING', 'PENDING'].includes(run.view.state)) {
+      throw new CoreError(409, 'SIMULATION_STATE_CONFLICT', 'Trạng thái demo đã thay đổi.');
+    }
+    const now = this.clock();
+    const ready = { ...run, revision: run.revision + 1, view: { ...run.view, correlationId } };
+    const stopRooms = ready.view.rooms.filter(({ roomId }) => run.view.state === 'RUNNING'
+      || !run.pending[roomId] || run.pending[roomId].firstSentAt).map(({ roomId }) => roomId);
+    const next = presence
+      ? queueDemo(ready, [presence.roomId], { action: 'SET_PRESENCE', present: presence.present }, correlationId)
+      : queueDemo({
+        ...ready, pending: {}, endedAt: now.toISOString(),
+        view: { ...ready.view, state: stopRooms.length ? 'STOPPING' : 'STOPPED' },
+      }, stopRooms, { action: 'STOP' }, correlationId);
+    if (!(await this.store.commit([
+      this.store.replace('WorkItems', next, 'revision', run.revision), this.saveReplay(replay, runId),
+    ]))) {
+      const concurrent = await this.replay<string>(actor, operation, token, { runId, presence });
+      if (concurrent.response) return this.getDemo(concurrent.response);
+      throw revisionConflict();
+    }
+    return projectDemo(next, now);
+  }
+
+  async listActivity(filters: Parameters<typeof listActivity>[1], alerts: boolean) {
+    if (filters.scope?.startsWith('DEMO:')) await readDemo(this.store, filters.scope.slice(5), this.environment);
+    return listActivity(this.store, filters, alerts, this.clock());
+  }
+
+  async getCommand(commandId: string, requestedScope?: string): Promise<Schemas['Command']> {
+    const scope = requestedScope ?? operating;
+    if (scope.startsWith('DEMO:')) await readDemo(this.store, scope.slice(5), this.environment);
+    else scopeOf(scope);
+    const command = await this.store.get<CommandWorkItem | OverrideGroup>('WorkItems', {
+      PK: `SCOPE#${scope}#WORK#${keyPart(commandId)}`,
+    });
+    if (command?.kind === 'OVERRIDE_GROUP') return projectOverride(this.store, command);
+    if (command?.kind !== 'DEVICE_COMMAND') throw missing();
+    return {
+      commandId, roomId: command.roomId, scope, correlationId: command.correlationId,
+      overrideId: null, overrideExpiresAt: null, status: command.status, createdAt: command.issuedAt,
+      deadlineAt: command.status === 'PENDING' && command.phase === 'WAIT' ? command.dueAt : null,
+      devices: [{
+        deviceId: command.deviceId, commandId, generation: command.generation, status: command.status,
+        attempt: command.attempt, reported: command.finalReported ?? 'UNKNOWN',
+      }],
+    };
+  }
+
+  async changeOverride(
+    roomId: string, deviceId: string | undefined, input: Schemas['OverrideWrite'] | Schemas['OverrideCancel'],
+    actor: string, token: string, correlationId: string,
+  ) {
+    const { scope } = input;
+    if (scope.startsWith('DEMO:')) {
+      const run = await readDemo(this.store, scope.slice(5), this.environment);
+      if (run.view.state !== 'RUNNING' || !run.snapshot.some((room) => room.roomId === roomId)) throw missing();
+    } else scopeOf(scope);
+    keyPart(roomId);
+    if (deviceId) keyPart(deviceId);
+    const cancel = 'overrideId' in input;
+    const replay = await this.replay<string>(actor, cancel ? 'cancelOverride' : 'createOverride', token, { roomId, deviceId, input });
+    if (replay.response) return this.getCommand(replay.response, scope);
+    if (scope === operating) await this.activeRoom(roomId);
+    const key = overrideKey(scope, roomId, deviceId);
+    const previous = await this.store.get<OverrideSlot>('WorkItems', key);
+    const now = this.clock();
+    if (cancel && (previous?.overrideId !== input.overrideId || !activeOverride(previous, undefined, now))) throw missing();
+    const targets: OverrideGroup['targets'] = [];
+    if (deviceId) {
+      if (!(await this.getDevice(roomId, deviceId, scope)).active) throw missing();
+      targets.push({ deviceId });
+    } else {
+      let cursor: string | undefined;
+      do {
+        const page = await this.listDevices(roomId, { scope, cursor, limit: 100 });
+        targets.push(...page.items.filter((device) => device.active).map((device) => ({ deviceId: device.deviceId })));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+    }
+    if (!targets.length) throw new CoreError(422, 'NO_ACTIVE_DEVICES', 'Phòng chưa có thiết bị hoạt động.');
+    const commandId = randomUUID();
+    const createdAt = now.toISOString();
+    const expiresAt = cancel ? null : new Date(now.getTime()
+      + (input.durationMinutes ?? (await this.getSettings()).defaultOverrideMinutes) * 60_000).toISOString();
+    const overrideId = cancel ? input.overrideId : commandId;
+    const group: OverrideGroup = {
+      PK: `SCOPE#${scope}#WORK#${commandId}`, kind: 'OVERRIDE_GROUP', revision: 1, scope,
+      roomId, commandId, correlationId, overrideId, expiresAt, createdAt, targets,
+      GSI1PK: overrideDueKey(scope, roomId), GSI1SK: `AT#${createdAt}#WORK#${commandId}`,
+    };
+    const slot: OverrideSlot = {
+      ...key, revision: (previous?.revision ?? 0) + 1, overrideId,
+      cancelled: cancel, state: cancel ? previous!.state : input.desired, expiresAt: expiresAt ?? createdAt,
+    };
+    if (!(await this.store.commit([
+      this.store.replace('WorkItems', slot, 'revision', previous?.revision),
+      this.store.newItem('WorkItems', group),
+      this.saveReplay(replay, commandId),
+    ]))) {
+      const concurrent = await this.replay<string>(actor, cancel ? 'cancelOverride' : 'createOverride', token, { roomId, deviceId, input });
+      if (concurrent.response) return this.getCommand(concurrent.response, scope);
+      throw revisionConflict();
+    }
+    return projectOverride(this.store, group);
+  }
+
+  async updateSettings(input: Schemas['SettingsUpdate']): Promise<Schemas['Settings']> {
+    if (input.absenceGraceMinutes !== undefined && !Number.isSafeInteger(input.absenceGraceMinutes)) {
+      throw new CoreError(422, 'INVALID_GRACE', 'Số phút chờ vượt giới hạn số nguyên.');
+    }
+    const key = this.settingsKey();
+    const row = await this.store.get<RecordOf<Schemas['Settings']>>('SystemConfig', key);
+    const currentSettings = row?.payload ?? initialSettings;
+    if (input.expectedRevision !== currentSettings.revision) throw revisionConflict();
+    if (input.absenceGraceMinutes === undefined && input.defaultOverrideMinutes === undefined) {
+      throw new CoreError(422, 'EMPTY_SETTINGS_UPDATE', 'Thiếu thông số cần cập nhật.');
+    }
+    const payload = {
+      ...currentSettings,
+      absenceGraceMinutes: input.absenceGraceMinutes ?? currentSettings.absenceGraceMinutes,
+      defaultOverrideMinutes: input.defaultOverrideMinutes ?? currentSettings.defaultOverrideMinutes,
+      revision: currentSettings.revision + 1,
+    };
+    const record = { ...key, payload, revision: payload.revision, effectiveAt: this.clock().toISOString() };
+    if (!(await this.store.commit([
+      this.store.replace('SystemConfig', record, 'revision', row?.revision),
+      this.store.newItem('SystemConfig', { ...record, SK: `CONFIG#REV#${payload.revision}` }),
+    ]))) throw revisionConflict();
+    return payload;
+  }
+
   async listDevices(roomId: string, filters: Filters = {}) {
+    if (filters.scope?.startsWith('DEMO:')) {
+      const room = await this.demoRoom(filters.scope, roomId);
+      const filter = digest(['demo-devices', filters.scope, roomId]);
+      const position = cursorOf(filter, filters.cursor);
+      const index = position.after === undefined ? 0 : room.devices.findIndex((device) => device.deviceId === position.after) + 1;
+      if (position.after !== undefined && index === 0) throw new CoreError(400, 'INVALID_CURSOR', 'Con trỏ không hợp lệ.');
+      const items = room.devices.slice(index, index + Math.min(filters.limit ?? 25, 100));
+      return { items, nextCursor: index + items.length < room.devices.length
+        ? nextPage(filter, { after: items.at(-1)?.deviceId }) : null };
+    }
     const scope = scopeOf(filters.scope);
     await this.getClassroom(roomId, scope);
     return this.page<Device>('Devices', this.devicePartition(roomId, scope), 'DEVICE#', filters);
   }
 
   async getDevice(roomId: string, deviceId: string, scope?: string) {
+    if (scope?.startsWith('DEMO:')) {
+      const device = (await this.demoRoom(scope, roomId)).devices.find((item) => item.deviceId === deviceId);
+      if (!device) throw missing();
+      return device;
+    }
     const partition = this.devicePartition(roomId, scopeOf(scope));
     const key = current(partition, 'DEVICE#', deviceId);
     return (await this.record<Device>('Devices', key)).payload;

@@ -1,5 +1,13 @@
 {
   "name": "@ecoclass/simulator",
   "version": "0.1.0",
-  "private": true
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && esbuild src/main.ts --platform=node --target=node24 --format=cjs --outfile=dist/main.js",
+    "start": "node dist/main.js",
+    "test": "npm run build && node --test test/mock.test.cjs"
+  },
+  "dependencies": {
+    "mqtt": "5.18.0"
+  }
 }

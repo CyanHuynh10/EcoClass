@@ -23,6 +23,15 @@ Parameters:
   WorkItemsTableName:
     Type: String
     AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  RoomStatesTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  DeviceStatesTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
+  ActivityLogsTableName:
+    Type: String
+    AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
   SystemConfigTableName:
     Type: String
     AllowedPattern: '^ecoclass-core-data-[A-Za-z0-9-]+$'
@@ -82,6 +91,9 @@ Resources:
           DEVICES_TABLE: !Ref DevicesTableName
           SCHEDULES_TABLE: !Ref SchedulesTableName
           WORK_ITEMS_TABLE: !Ref WorkItemsTableName
+          ROOM_STATES_TABLE: !Ref RoomStatesTableName
+          DEVICE_STATES_TABLE: !Ref DeviceStatesTableName
+          ACTIVITY_LOGS_TABLE: !Ref ActivityLogsTableName
           SYSTEM_CONFIG_TABLE: !Ref SystemConfigTableName
           ADMIN_SESSIONS_TABLE: !Ref AdminSessionsTableName
       Events:
@@ -145,6 +157,12 @@ Resources:
             RestApiId: !Ref CoreApi
             Path: /v1/classrooms/{roomId}/devices
             Method: POST
+        GetRoomStatus:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/classrooms/{roomId}/status
+            Method: GET
         GetDevice:
           Type: Api
           Properties:
@@ -193,6 +211,92 @@ Resources:
             RestApiId: !Ref CoreApi
             Path: /v1/classrooms/{roomId}/schedules/{scheduleId}
             Method: DELETE
+        GetSettings:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/settings
+            Method: GET
+        UpdateSettings:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/settings
+            Method: PATCH
+        ListActivity:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/activity
+            Method: GET
+        ListAlerts:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/activity/alerts
+            Method: GET
+        GetCommand:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/control/commands/{commandId}
+            Method: GET
+
+        CancelDeviceOverride:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/control/rooms/{roomId}/devices/{deviceId}/override-cancellations
+            Method: POST
+        CancelRoomOverride:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/control/rooms/{roomId}/override-cancellations
+            Method: POST
+        CreateDeviceOverride:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/control/rooms/{roomId}/devices/{deviceId}/overrides
+            Method: POST
+        CreateRoomOverride:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/control/rooms/{roomId}/overrides
+            Method: POST
+
+        ListScenarios:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/simulation/scenarios
+            Method: GET
+        StartSimulation:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/simulation/runs
+            Method: POST
+        GetSimulationRun:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/simulation/runs/{runId}
+            Method: GET
+        StopSimulationRun:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/simulation/runs/{runId}/stop
+            Method: POST
+        SetSimulationPresence:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CoreApi
+            Path: /v1/simulation/runs/{runId}/presence
+            Method: PUT
 
 Outputs:
   ApiUrl:

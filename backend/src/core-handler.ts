@@ -1,4 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { createCoreApi } from './core-api.js';
 import { CoreAuth } from './core-auth.js';
@@ -22,10 +23,23 @@ const service = new CoreService(new CoreStore(client, {
   Devices: setting('DEVICES_TABLE'),
   Schedules: setting('SCHEDULES_TABLE'),
   WorkItems: setting('WORK_ITEMS_TABLE'),
+  RoomStates: setting('ROOM_STATES_TABLE'),
+  DeviceStates: setting('DEVICE_STATES_TABLE'),
+  SystemConfig: setting('SYSTEM_CONFIG_TABLE'),
+  ActivityLogs: setting('ACTIVITY_LOGS_TABLE'),
 }), environment);
 const configTable = setting('SYSTEM_CONFIG_TABLE');
 const sessionsTable = setting('ADMIN_SESSIONS_TABLE');
+const events = new EventBridgeClient({ maxAttempts: 1 });
 let api: { origin: string; run: ReturnType<typeof createCoreApi> } | undefined;
+
+async function scheduleChanged(roomId: string, correlationId: string, scope = 'OPERATING') {
+  const result = await events.send(new PutEventsCommand({ Entries: [{
+    Source: 'ecoclass.core', DetailType: 'RoomScheduleChanged',
+    Detail: JSON.stringify({ env: environment, scope, roomId, correlationId }),
+  }] }));
+  if (result.FailedEntryCount) throw new Error('Schedule notification rejected');
+}
 
 export async function handler(event: ApiEvent) {
   const context = event.requestContext;
@@ -36,7 +50,7 @@ export async function handler(event: ApiEvent) {
   const origin = `https://${host}`;
   if (api?.origin !== origin) {
     const auth = new CoreAuth(client, configTable, sessionsTable, environment, origin);
-    api = { origin, run: createCoreApi(service, auth) };
+    api = { origin, run: createCoreApi(service, auth, scheduleChanged) };
   }
   const path = event.path.startsWith('/api/') ? event.path : '/api' + event.path;
   const result = await api.run({ ...event, path });
