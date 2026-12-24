@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Activity,
+  Activity as ActivityIcon,
+  AlertTriangle,
+  CalendarClock,
   FlaskConical,
   Gauge,
   Info,
@@ -16,7 +19,13 @@ import {
   MOCK_SCENARIO_OPTIONS,
   type MockScenarioId,
 } from '../services';
-import type { Classroom, Dashboard, DataScope, EnergyResult } from '../types/contract';
+import type {
+  Activity,
+  Classroom,
+  Dashboard,
+  EnergyResult,
+  Schedule,
+} from '../types/contract';
 import {
   formatCoverage,
   formatDateTimeVN,
@@ -30,23 +39,28 @@ import {
   Alert,
   Button,
   Card,
+  CardHeader,
   DashboardSkeleton,
   DataQualityBadge,
   EmptyState,
   ErrorState,
   Select,
+  StatusBadge,
   useToast,
 } from '../components/ui';
-
-const SCOPE_OPTIONS: ReadonlyArray<{ value: DataScope; label: string }> = [
-  { value: APP_DEFAULTS.DEFAULT_SCOPE, label: 'Vận hành (OPERATING)' },
-  { value: APP_DEFAULTS.DEMO_SAMPLE_SCOPE, label: 'Mô phỏng (DEMO:run-demo-01)' },
-];
 
 type LoadState = 'loading' | 'success' | 'error';
 
 export function DashboardPage() {
-  const { adapter, scope, setScope, mockScenario, setMockScenario } = useAppContext();
+  const {
+    adapter,
+    scope,
+    setScope,
+    availableScopes,
+    mockScenario,
+    setMockScenario,
+    handleAuthError,
+  } = useAppContext();
   const { pushToast } = useToast();
 
   const [loadState, setLoadState] = useState<LoadState>('loading');
@@ -54,6 +68,8 @@ export function DashboardPage() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [comparisonSeries, setComparisonSeries] = useState<EnergyResult | null>(null);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [alerts, setAlerts] = useState<Activity[]>([]);
   const [errorInfo, setErrorInfo] = useState<{
     message: string;
     code?: string;
@@ -62,6 +78,18 @@ export function DashboardPage() {
 
   const isMock = adapter.mode === 'mock';
 
+  const scopeOptions = useMemo(
+    () =>
+      availableScopes.map((s) => ({
+        value: s,
+        label:
+          s === APP_DEFAULTS.DEFAULT_SCOPE
+            ? 'Vận hành (OPERATING)'
+            : `Mô phỏng (${s})`,
+      })),
+    [availableScopes],
+  );
+
   const fetchData = useCallback(
     async (notifySuccess = false) => {
       void mockScenario;
@@ -69,15 +97,19 @@ export function DashboardPage() {
       setErrorInfo(null);
 
       try {
-        const [dashRes, roomRes, seriesRes] = await Promise.all([
+        const [dashRes, roomRes, seriesRes, schedRes, alertRes] = await Promise.all([
           adapter.getDashboard({ scope }),
           adapter.listClassrooms({ scope }),
           adapter.getComparisonSeries({ scope }),
+          adapter.listSchedules({ scope, limit: 5 }).catch(() => ({ items: [], nextCursor: null })),
+          adapter.listAlerts({ scope, limit: 5 }).catch(() => ({ items: [], nextCursor: null })),
         ]);
 
         setDashboard(dashRes);
         setClassrooms(roomRes.items);
         setComparisonSeries(seriesRes);
+        setSchedules(schedRes.items);
+        setAlerts(alertRes.items);
         setLoadState('success');
 
         if (notifySuccess) {
@@ -88,6 +120,7 @@ export function DashboardPage() {
           });
         }
       } catch (err) {
+        if (handleAuthError(err)) return;
         if (err instanceof AdapterError) {
           setErrorInfo({
             message: err.message,
@@ -105,7 +138,7 @@ export function DashboardPage() {
         setLoadState('error');
       }
     },
-    [adapter, scope, mockScenario, pushToast],
+    [adapter, scope, mockScenario, pushToast, handleAuthError],
   );
 
   useEffect(() => {
@@ -148,14 +181,14 @@ export function DashboardPage() {
                 setForceLoadingPreview(false);
                 setScope(e.target.value);
               }}
-              options={SCOPE_OPTIONS}
+              options={scopeOptions}
               className="min-w-[230px]"
             />
 
             {isMock && scope === APP_DEFAULTS.DEFAULT_SCOPE && (
               <Select
                 id="dashboard-scenario-select"
-                label="Kịch bản Fixture (Duyệt Phase 07)"
+                label="Kịch bản Fixture (Mock Mode)"
                 value={mockScenario}
                 onChange={(e) => handleScenarioChange(e.target.value as MockScenarioId)}
                 options={MOCK_SCENARIO_OPTIONS.map((opt) => ({
@@ -202,7 +235,7 @@ export function DashboardPage() {
               {isMock ? (
                 <>
                   <strong>Chế độ Mock Mode:</strong> Hiển thị dữ liệu fixture độc lập theo OpenAPI
-                  Contract (chưa kết nối AWS production).{' '}
+                  Contract (không gọi AWS).{' '}
                 </>
               ) : (
                 <>
@@ -303,7 +336,7 @@ export function DashboardPage() {
                     EcoClass (Xác nhận ON)
                   </span>
                   <span className="flex h-8 w-8 items-center justify-center rounded-md border-[1.5px] border-[#141A17] bg-[#A5E8C5]">
-                    <Activity className="h-4 w-4 text-[#18382E]" aria-hidden="true" />
+                    <ActivityIcon className="h-4 w-4 text-[#18382E]" aria-hidden="true" />
                   </span>
                 </div>
                 <p
@@ -429,6 +462,88 @@ export function DashboardPage() {
             {/* Bảng trạng thái phòng & thiết bị */}
             <section>
               <RoomStatusTable rooms={dashboard.rooms} classrooms={classrooms} />
+            </section>
+
+            {/* Tóm tắt lịch học & cảnh báo gần nhất theo contract */}
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Card className="space-y-3">
+                <CardHeader
+                  title="Lịch học đang kích hoạt"
+                  subtitle={`Phạm vi ${scope} · Múi giờ ${APP_DEFAULTS.DISPLAY_TIMEZONE}`}
+                  action={
+                    <Link to="/schedules">
+                      <Button variant="secondary" size="sm" leftIcon={<CalendarClock className="h-3.5 w-3.5" />}>
+                        Xem tất cả
+                      </Button>
+                    </Link>
+                  }
+                />
+                {schedules.length === 0 ? (
+                  <p className="text-xs text-[#18382E]">Chưa có lịch học nào trong phạm vi này.</p>
+                ) : (
+                  <ul className="space-y-2 text-xs">
+                    {schedules.slice(0, 3).map((item) => (
+                      <li
+                        key={item.scheduleId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border-[1.5px] border-[#141A17]/30 bg-[#F3F5F4] px-3 py-2"
+                      >
+                        <div>
+                          <p className="font-heading font-bold text-[#141A17]">
+                            {item.schedule.name}
+                          </p>
+                          <p className="text-[#18382E]">
+                            {item.roomId} ·{' '}
+                            {item.schedule.kind === 'WEEKLY'
+                              ? `${item.schedule.weekdays.join(', ')} ${item.schedule.startTime}–${item.schedule.endTime}${item.schedule.endDayOffset === 1 ? ' (+1 ngày)' : ''}`
+                              : `${formatDateTimeVN(item.schedule.startsAt)}`}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          tone={item.schedule.enabled ? 'mint' : 'sage'}
+                          label={item.schedule.enabled ? 'Bật' : 'Tắt'}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="space-y-3">
+                <CardHeader
+                  title="Cảnh báo & Lỗi gần nhất"
+                  subtitle="Sự kiện mức WARNING / ERROR theo GET /activity/alerts"
+                  action={
+                    <Link to="/activity">
+                      <Button variant="secondary" size="sm" leftIcon={<AlertTriangle className="h-3.5 w-3.5" />}>
+                        Mở Nhật ký
+                      </Button>
+                    </Link>
+                  }
+                />
+                {alerts.length === 0 ? (
+                  <p className="text-xs text-[#18382E]">Không có cảnh báo gần đây trong phạm vi này.</p>
+                ) : (
+                  <ul className="space-y-2 text-xs">
+                    {alerts.slice(0, 3).map((alert) => (
+                      <li
+                        key={alert.eventId}
+                        className="flex items-start justify-between gap-2 rounded-md border-[1.5px] border-[#141A17]/30 bg-[#FEF0C7]/55 px-3 py-2"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#141A17]">{alert.message}</p>
+                          <p className="text-[11px] text-[#78350F]">
+                            {formatDateTimeVN(alert.occurredAt)} · {alert.category}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          tone={alert.severity === 'ERROR' ? 'danger' : 'warning'}
+                          label={alert.severity}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
             </section>
           </>
         )

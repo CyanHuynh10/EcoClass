@@ -3,10 +3,17 @@ import type { EcoClassApiAdapter } from './apiAdapter';
 import { AwsApiAdapter } from './awsAdapter';
 import { MockApiAdapter, type MockAdapterOptions } from './mockAdapter';
 
-export { AdapterError } from './apiAdapter';
-export type { EcoClassApiAdapter, MockScenarioId } from './apiAdapter';
+export { AdapterError, CONTRACT_OPERATION_MAP } from './apiAdapter';
+export type {
+  EcoClassApiAdapter,
+  MockAckBehavior,
+  MockEnergyJobMode,
+  MockScenarioId,
+  MutationOptions,
+} from './apiAdapter';
 export { AwsApiAdapter } from './awsAdapter';
 export { MockApiAdapter } from './mockAdapter';
+export { MOCK_LOCAL_CREDENTIALS } from './mockDomainFixtures';
 export { MOCK_SCENARIO_OPTIONS } from './mockFixtures';
 
 /**
@@ -20,5 +27,9 @@ export function createApiAdapter(
   if (config.apiMode === 'aws') {
     return new AwsApiAdapter({ baseUrl: config.apiBaseUrl });
   }
-  return new MockApiAdapter(mockOptions);
+  return new MockApiAdapter({
+    requireAuth: true,
+    persistSession: true,
+    ...mockOptions,
+  });
 }

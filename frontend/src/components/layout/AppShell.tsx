@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
   Clock,
   Database,
   Layers,
+  LogOut,
   Menu,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { APP_DEFAULTS } from '../../config/env';
 import { useAppContext } from '../../context/appContext';
 import { MAIN_NAV_ITEMS, resolveRouteMeta, SECONDARY_NAV_ITEMS, type NavItem } from '../../routes/sitemap';
-import { EcoClassLogo, StatusBadge } from '../ui';
+import { Button, EcoClassLogo, StatusBadge, useToast } from '../ui';
 
 function SidebarLink({
   item,
@@ -48,20 +50,7 @@ function SidebarLink({
             }`}
             aria-hidden="true"
           />
-          {!collapsed && (
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-          )}
-          {!collapsed && item.phase === 'Phase 08' && (
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[10px] font-body font-semibold leading-none ${
-                isActive
-                  ? 'border-[#A5E8C5]/50 bg-[#A5E8C5]/15 text-[#A5E8C5]'
-                  : 'border-[#141A17]/30 bg-[#F3F5F4] text-[#18382E]/80'
-              }`}
-            >
-              P08
-            </span>
-          )}
+          {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
         </>
       )}
     </NavLink>
@@ -72,8 +61,11 @@ function SidebarLink({
 export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const location = useLocation();
-  const { adapter, scope } = useAppContext();
+  const navigate = useNavigate();
+  const { adapter, scope, session, logout } = useAppContext();
+  const { pushToast } = useToast();
 
   const meta = resolveRouteMeta(location.pathname);
 
@@ -86,6 +78,21 @@ export function AppShell() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      pushToast({
+        variant: 'info',
+        title: 'Đã đăng xuất',
+        description: 'Phiên làm việc đã được thu hồi.',
+      });
+      navigate('/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   const isMock = adapter.mode === 'mock';
   const isDemoScope = scope.startsWith('DEMO:');
@@ -150,7 +157,7 @@ export function AppShell() {
           <div className="my-3 border-t-2 border-[#141A17]/15 pt-3 space-y-1">
             {!collapsed && (
               <p className="px-3 pb-1 text-[11px] font-heading font-bold uppercase tracking-wider text-[#18382E]/70">
-                Nghiệm thu & Khác
+                Tham chiếu UI
               </p>
             )}
             {SECONDARY_NAV_ITEMS.map((item) => (
@@ -159,14 +166,48 @@ export function AppShell() {
           </div>
         </nav>
 
-        {!collapsed && (
-          <div className="border-t-2 border-[#141A17] bg-[#DCE7E0]/60 px-3.5 py-2.5 text-xs text-[#18382E]">
-            <p className="font-heading font-bold text-[#141A17]">Phase 07 · UI Foundation</p>
-            <p className="mt-0.5 text-[11px] opacity-85">
-              Duyệt Design System & Dashboard trước Phase 08
-            </p>
-          </div>
-        )}
+        <div className="border-t-2 border-[#141A17] bg-[#DCE7E0]/60 px-3 py-2.5 text-xs text-[#18382E]">
+          {!collapsed ? (
+            <div className="space-y-2">
+              {session && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-heading font-bold text-[#141A17]">
+                    <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#18382E]" aria-hidden="true" />
+                    <span className="truncate">{session.username}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    disabled={loggingOut}
+                    aria-label="Đăng xuất"
+                    className="inline-flex items-center gap-1 rounded border-[1.5px] border-[#141A17] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-heading font-semibold text-[#141A17] hover:bg-[#FEE2E2] hover:text-[#7F1D1D] cursor-pointer disabled:opacity-50"
+                  >
+                    <LogOut className="h-3 w-3" aria-hidden="true" />
+                    Đăng xuất
+                  </button>
+                </div>
+              )}
+              <p className="text-[11px] opacity-85">
+                {isMock ? 'Mock Mode · Dữ liệu mô phỏng local' : 'AWS Mode · REST API'}
+              </p>
+            </div>
+          ) : (
+            session && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={loggingOut}
+                  title="Đăng xuất"
+                  aria-label="Đăng xuất"
+                  className="rounded-md border-2 border-[#141A17] bg-[#FFFFFF] p-1.5 text-[#141A17] hover:bg-[#FEE2E2] hover:text-[#7F1D1D] cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            )
+          )}
+        </div>
       </aside>
 
       {/* Ngăn kéo điều hướng cho cửa sổ hẹp (< 1024px) */}
@@ -204,7 +245,7 @@ export function AppShell() {
               ))}
               <div className="my-3 border-t-2 border-[#141A17]/15 pt-3 space-y-1">
                 <p className="px-3 pb-1 text-[11px] font-heading font-bold uppercase tracking-wider text-[#18382E]/70">
-                  Nghiệm thu & Khác
+                  Tham chiếu UI
                 </p>
                 {SECONDARY_NAV_ITEMS.map((item) => (
                   <SidebarLink
@@ -216,6 +257,23 @@ export function AppShell() {
                 ))}
               </div>
             </nav>
+            {session && (
+              <div className="border-t-2 border-[#141A17] bg-[#DCE7E0]/60 p-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  leftIcon={<LogOut className="h-3.5 w-3.5" />}
+                  loading={loggingOut}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    void handleLogout();
+                  }}
+                >
+                  Đăng xuất ({session.username})
+                </Button>
+              </div>
+            )}
           </aside>
         </div>
       )}
@@ -250,7 +308,7 @@ export function AppShell() {
               icon={<Database className="h-3.5 w-3.5" />}
               title={
                 isMock
-                  ? 'Đang chạy độc lập bằng dữ liệu fixture mô phỏng (không kết nối AWS)'
+                  ? 'Đang chạy độc lập bằng dữ liệu mô phỏng local (không kết nối AWS)'
                   : 'Cấu hình kết nối API AWS (không tự fallback sang Mock)'
               }
             />
