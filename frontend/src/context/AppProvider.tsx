@@ -8,6 +8,7 @@ import {
   type MockEnergyJobMode,
   type MockScenarioId,
 } from '../services';
+import { rememberSimulationRunId } from '../services/simulationSession';
 import type { DataScope, LoginRequest, Session } from '../types/contract';
 import { AppContext, type AuthStatus } from './appContext';
 
@@ -122,14 +123,21 @@ export function AppProvider({
     setAuthStatus('expired');
   }, [adapter]);
 
+  useEffect(() => {
+    if (adapter.mode === 'aws' && (authStatus === 'unauthenticated' || authStatus === 'expired')) {
+      rememberSimulationRunId(null);
+    }
+  }, [adapter.mode, authStatus]);
+
   const availableScopes = useMemo(() => {
-    const base: DataScope[] = [APP_DEFAULTS.DEFAULT_SCOPE, APP_DEFAULTS.DEMO_SAMPLE_SCOPE];
+    const base: DataScope[] = [APP_DEFAULTS.DEFAULT_SCOPE];
+    if (adapter.mode === 'mock') base.push(APP_DEFAULTS.DEMO_SAMPLE_SCOPE);
     for (const s of extraDemoScopes) {
       if (!base.includes(s)) base.push(s);
     }
     if (!base.includes(scope)) base.push(scope);
     return base;
-  }, [extraDemoScopes, scope]);
+  }, [adapter.mode, extraDemoScopes, scope]);
 
   const value = useMemo(
     () => ({

@@ -90,18 +90,17 @@ export function EnergyPage() {
   } | null>(null);
 
   const pollTimerRef = useRef<number | null>(null);
+  const reportRequest = useRef(0);
   const isMock = adapter.mode === 'mock';
 
   useEffect(() => {
-    return () => {
-      if (pollTimerRef.current !== null) {
-        window.clearTimeout(pollTimerRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     let active = true;
+    setRunning(false);
+    setJob(null);
+    setResult(null);
+    setRows([]);
+    setNextCursor(null);
+    setErrorInfo(null);
     adapter
       .listClassrooms({ scope, limit: 100 })
       .then((page) => {
@@ -110,6 +109,10 @@ export function EnergyPage() {
       .catch((err) => handleAuthError(err));
     return () => {
       active = false;
+      reportRequest.current += 1;
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+      }
     };
   }, [adapter, scope, handleAuthError]);
 
@@ -119,18 +122,27 @@ export function EnergyPage() {
   );
 
   const pollReportJob = useCallback(
-    (createdJob: ReportJob) => {
-      const tick = async (step: number) => {
+    (createdJob: ReportJob, request: number) => {
+      const deadline = Date.now() + 60_000;
+      const tick = async () => {
+        if (reportRequest.current !== request) return;
         try {
           const updated = await adapter.getEnergyReportJob(createdJob.jobId, scope);
+          if (reportRequest.current !== request) return;
           setJob(updated);
 
           if (updated.status === 'PENDING' || updated.status === 'RUNNING') {
-            if (step < 20) {
-              pollTimerRef.current = window.setTimeout(() => {
-                void tick(step + 1);
-              }, 350);
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+              setRunning(false);
+              setErrorInfo({
+                code: 'POLL_TIMEOUT',
+                message: `Đã dừng theo dõi sau 60 giây. Trạng thái gần nhất của báo cáo là ${updated.status}.`,
+                correlationId: updated.correlationId,
+              });
+              return;
             }
+            pollTimerRef.current = window.setTimeout(tick, Math.min(remaining, 1_500));
             return;
           }
 
@@ -146,6 +158,7 @@ export function EnergyPage() {
 
           // SUCCEEDED -> tải trang đầu EnergyResult
           const res = await adapter.getEnergyResult(updated.jobId, { scope, limit: 25 });
+          if (reportRequest.current !== request) return;
           setResult(res);
           setRows(res.items);
           setNextCursor(res.nextCursor);
@@ -156,6 +169,7 @@ export function EnergyPage() {
             description: `Job ${updated.jobId} · Chất lượng ${res.totals.quality}`,
           });
         } catch (err) {
+          if (reportRequest.current !== request) return;
           setRunning(false);
           if (handleAuthError(err)) return;
           if (err instanceof AdapterError) {
@@ -170,18 +184,18 @@ export function EnergyPage() {
         }
       };
 
-      pollTimerRef.current = window.setTimeout(() => {
-        void tick(1);
-      }, 280);
+      pollTimerRef.current = window.setTimeout(tick, 280);
     },
     [adapter, scope, handleAuthError, pushToast],
   );
 
   const handleRunReport = async (event: FormEvent) => {
     event.preventDefault();
+    const request = ++reportRequest.current;
     if (pollTimerRef.current !== null) {
       window.clearTimeout(pollTimerRef.current);
     }
+    setJob(null);
     setErrorInfo(null);
     setResult(null);
     setRows([]);
@@ -199,9 +213,11 @@ export function EnergyPage() {
         granularity,
         roomIds: selectedRoomId !== 'ALL' ? [selectedRoomId] : undefined,
       });
+      if (reportRequest.current !== request) return;
       setJob(created);
-      pollReportJob(created);
+      pollReportJob(created, request);
     } catch (err) {
+      if (reportRequest.current !== request) return;
       setRunning(false);
       if (handleAuthError(err)) return;
       if (err instanceof AdapterError) {
@@ -214,6 +230,7 @@ export function EnergyPage() {
 
   const handleLoadMore = async () => {
     if (!job || !nextCursor) return;
+    const request = reportRequest.current;
     setLoadingMore(true);
     try {
       const page = await adapter.getEnergyResult(job.jobId, {
@@ -221,6 +238,7 @@ export function EnergyPage() {
         cursor: nextCursor,
         limit: 25,
       });
+      if (request !== reportRequest.current) return;
       setRows((prev) => [...prev, ...page.items]);
       setNextCursor(page.nextCursor);
     } catch (err) {

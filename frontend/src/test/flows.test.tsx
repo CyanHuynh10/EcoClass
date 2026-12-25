@@ -1,11 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { ToastProvider } from '../components/ui';
 import { AppProvider } from '../context/AppProvider';
-import { MockApiAdapter } from '../services';
+import { AwsApiAdapter, MockApiAdapter } from '../services';
+import { readSimulationRunId, rememberSimulationRunId } from '../services/simulationSession';
 
 function renderApp(initialEntries: string[] = ['/'], authenticated = true) {
   const adapter = new MockApiAdapter({
@@ -209,4 +210,88 @@ describe('Phase 08 Application Interface — End-to-End UI Flows (TC03–TC08)',
       expect(screen.getByText(/Đã lưu cấu hình vận hành/i)).toBeInTheDocument();
     });
   });
+});
+
+it('Dừng theo dõi khi job AWS còn chờ quá 60 giây và cho phép gửi lại', async () => {
+  const { adapter, unmount } = renderApp(['/energy']);
+  const submit = await screen.findByRole('button', { name: /Tạo báo cáo/i });
+  const create = vi.spyOn(adapter, 'createEnergyReport').mockImplementation(async (query) => ({
+    jobId: 'p09-delayed',
+    status: 'PENDING',
+    query,
+    createdAt: new Date().toISOString(),
+    correlationId: 'p09-wait',
+    errorCode: null,
+  }));
+  const read = vi.spyOn(adapter, 'getEnergyReportJob').mockImplementation(() => create.mock.results[0].value);
+  const result = vi.spyOn(adapter, 'getEnergyResult');
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(submit);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.getByRole('status', { name: /Đang tổng hợp báo cáo năng lượng/i })).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(50_000); });
+    expect(screen.getByText(/Đã dừng theo dõi sau 60 giây/i)).toBeInTheDocument();
+    expect(submit).toBeEnabled();
+    expect(create).toHaveBeenCalledOnce();
+    expect(result).not.toHaveBeenCalled();
+    const polls = read.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(read).toHaveBeenCalledTimes(polls);
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it.each([200, 404])('Khôi phục ID phiên AWS sau reload qua GET (%i)', async (status) => {
+  const runId = 'p09-run-fixture';
+  const scope = `DEMO:${runId}`;
+  rememberSimulationRunId(runId);
+  const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    switch (url.pathname) {
+      case '/api/v1/auth/session':
+        return Response.json({ username: 'admin-fixture', expiresAt: '2026-12-25T00:00:00Z', csrfToken: 'fixture', correlationId: 'session' });
+      case '/api/v1/simulation/scenarios':
+      case '/api/v1/classrooms':
+        return Response.json({ items: [], nextCursor: null });
+      case `/api/v1/simulation/runs/${runId}`:
+        return status === 404
+          ? Response.json({ code: 'NOT_FOUND', message: 'Không tìm thấy phiên.', correlationId: 'missing' }, { status })
+          : Response.json({ runId, scope, scenarioId: 'normal', speed: 1, state: 'RUNNING', simulatedAt: null, correlationId: 'run', rooms: [] });
+      case '/api/v1/dashboard':
+        expect(url.searchParams.get('scope')).toBe(scope);
+        return Response.json({ rooms: [] });
+      default:
+        throw new Error(`Tuyến fixture chưa hỗ trợ: ${url.pathname}`);
+    }
+  });
+  const adapter = new AwsApiAdapter({ baseUrl: '/api/v1', fetchImpl });
+
+  try {
+    render(
+      <MemoryRouter initialEntries={['/simulation']}>
+        <ToastProvider>
+          <AppProvider adapterOverride={adapter}>
+            <App />
+          </AppProvider>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    if (status === 200) {
+      expect(await screen.findByText(`Phiên ${runId}`)).toBeInTheDocument();
+      expect(readSimulationRunId()).toBe(runId);
+    } else {
+      await waitFor(() => expect(readSimulationRunId()).toBeNull());
+      expect(screen.queryByText(`Phiên ${runId}`)).toBeNull();
+    }
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${window.location.origin}/api/v1/simulation/runs/${runId}`,
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    );
+  } finally {
+    rememberSimulationRunId(null);
+  }
 });

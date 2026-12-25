@@ -94,7 +94,7 @@ export class AwsApiAdapter implements EcoClassApiAdapter {
   }): Promise<T> {
     this.assertConfigured();
 
-    const url = new URL(`${this.baseUrl}${options.path}`);
+    const url = new URL(`${this.baseUrl}${options.path}`, globalThis.location?.origin);
     if (options.params) {
       for (const [key, value] of Object.entries(options.params)) {
         if (value !== undefined && value !== '') {
@@ -122,6 +122,7 @@ export class AwsApiAdapter implements EcoClassApiAdapter {
       response = await this.fetchImpl(url.toString(), {
         method: options.method,
         credentials: 'include',
+        redirect: 'error',
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });

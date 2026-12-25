@@ -12,6 +12,7 @@ import {
 import { APP_DEFAULTS } from '../config/env';
 import { useAppContext } from '../context/appContext';
 import { AdapterError } from '../services';
+import { readSimulationRunId, rememberSimulationRunId } from '../services/simulationSession';
 import type { Classroom, RoomStatus, Scenario, SimulationRun } from '../types/contract';
 import { formatDateTimeVN } from '../utils/format';
 import {
@@ -31,6 +32,11 @@ import {
   StatusBadge,
   useToast,
 } from '../components/ui';
+
+function canRestoreRun(run: SimulationRun, runId: string): boolean {
+  return run.runId === runId && run.scope === `DEMO:${runId}` &&
+    run.state !== 'STOPPED' && run.state !== 'FAILED';
+}
 
 export function SimulationPage() {
   const { adapter, scope, setScope, registerDemoScope, handleAuthError } = useAppContext();
@@ -78,6 +84,33 @@ export function SimulationPage() {
     },
     [adapter, handleAuthError],
   );
+
+  useEffect(() => {
+    if (isMock) return;
+    const runId = readSimulationRunId();
+    if (!runId) return;
+    let active = true;
+
+    void adapter.getSimulationRun(runId).then((run) => {
+      if (!active || readSimulationRunId() !== runId) return;
+      if (!canRestoreRun(run, runId)) {
+        rememberSimulationRunId(null);
+        return;
+      }
+      setRuns((current) => current.some((entry) => entry.runId === runId) ? current : [run, ...current]);
+      setSelectedRunId((current) => current ?? runId);
+      registerDemoScope(run.scope);
+      void loadRunStatuses(run);
+    }).catch((err: unknown) => {
+      if (!active) return;
+      if (err instanceof AdapterError && err.status === 404 && readSimulationRunId() === runId) {
+        rememberSimulationRunId(null);
+      }
+      handleAuthError(err);
+    });
+
+    return () => { active = false; };
+  }, [adapter, handleAuthError, isMock, loadRunStatuses, registerDemoScope]);
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -129,6 +162,9 @@ export function SimulationPage() {
     async (runId: string) => {
       try {
         const updated = await adapter.getSimulationRun(runId);
+        if (adapter.mode === 'aws' && readSimulationRunId() === runId && !canRestoreRun(updated, runId)) {
+          rememberSimulationRunId(null);
+        }
         setRuns((prev) => {
           const exists = prev.some((r) => r.runId === updated.runId);
           return exists
@@ -138,6 +174,9 @@ export function SimulationPage() {
         await loadRunStatuses(updated);
         return updated;
       } catch (err) {
+        if (adapter.mode === 'aws' && err instanceof AdapterError && err.status === 404 && readSimulationRunId() === runId) {
+          rememberSimulationRunId(null);
+        }
         handleAuthError(err);
         return null;
       }
@@ -169,6 +208,7 @@ export function SimulationPage() {
         speed,
         roomIds: selectedRoomIds,
       });
+      if (!isMock && canRestoreRun(created, created.runId)) rememberSimulationRunId(created.runId);
       registerDemoScope(created.scope);
       setRuns((prev) => [created, ...prev]);
       setSelectedRunId(created.runId);
@@ -369,6 +409,9 @@ export function SimulationPage() {
                         key={run.runId}
                         type="button"
                         onClick={() => {
+                            if (!isMock) {
+                              rememberSimulationRunId(canRestoreRun(run, run.runId) ? run.runId : null);
+                            }
                           setSelectedRunId(run.runId);
                           void refreshRun(run.runId);
                         }}

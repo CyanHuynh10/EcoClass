@@ -381,7 +381,7 @@ describe('Contract Adapter (38 Operations) & Mock/AWS Boundary (TC09)', () => {
       );
 
     const awsAdapter = new AwsApiAdapter({
-      baseUrl: 'https://example.invalid/api/v1',
+      baseUrl: '/api/v1',
       fetchImpl: mockFetch,
     });
 
@@ -390,10 +390,11 @@ describe('Contract Adapter (38 Operations) & Mock/AWS Boundary (TC09)', () => {
 
     expect(mockFetch).toHaveBeenNthCalledWith(
       2,
-      'https://example.invalid/api/v1/classrooms',
+      `${window.location.origin}/api/v1/classrooms`,
       expect.objectContaining({
         method: 'POST',
         credentials: 'include',
+        redirect: 'error',
         headers: expect.objectContaining({
           'X-CSRF-Token': 'csrf-token-xyz',
           'Idempotency-Key': 'idem-test-1',

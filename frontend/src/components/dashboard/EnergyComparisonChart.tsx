@@ -104,7 +104,9 @@ export function EnergyComparisonChart({
 
       {data.length === 0 ? (
         <div className="flex h-64 items-center justify-center rounded-md border-2 border-dashed border-[#141A17]/40 bg-[#F3F5F4] p-4 text-center text-sm text-[#18382E]">
-          Chưa có chuỗi dữ liệu so sánh cho phạm vi hiện tại.
+          {series === null
+            ? 'N/A — Nguồn dữ liệu hiện tại không cung cấp chuỗi so sánh theo phòng.'
+            : 'Chưa có chuỗi dữ liệu so sánh cho phạm vi hiện tại.'}
         </div>
       ) : (
         <div className="h-64 w-full min-w-0" aria-label="Biểu đồ cột so sánh Baseline và EcoClass">
